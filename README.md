@@ -8,7 +8,16 @@ Runwove 是一个开发中的 AI 工作流封装库和开放平台。开发者�
 
 ## 本地试用
 
-需要 Node.js 24.11+（24.x）或 26+，以及 pnpm 12。当前 npm 包尚未公开发布。
+需要 Node.js 24.11+（24.x）或 26+。已在 [npm](https://www.npmjs.com/package/runwove) 发布早期试用版，接口和数据格式可能调整。
+
+**在工作台使用**时，建议安装到稳定位置。第一步从 npm 安装 CLI，第二步为当前用户离线安装入口技能。安装后在工作台新开会话并启用 Runwove。
+
+```sh
+npm install --global runwove
+runwove setup
+```
+
+**只打开本机设置**时，可以用 pnpm 12 执行 `pnpm dlx runwove`。在浏览器打开终端输出的本机链接。配置完成后可以关闭服务。
 
 **已有本机预览包**时，解压到准备长期保留的目录，在该目录运行以下命令。首条命令需要联网下载第三方依赖。第二条可选，使用预览包内的固定版技能进行离线安装。详见[预览版说明](scripts/preview.md)。
 
@@ -273,7 +282,7 @@ pnpm dev memory remove 开场 --project ./demo
 - 官方入口 Skill 在独立的 [runwove/skills](https://github.com/runwove/skills) 仓库维护。升级时在主仓库执行 `pnpm skill:sync <完整提交SHA> [技能仓库路径]`，默认读取 `../skills` 的已提交版本。核对 `packages/cli/skill/` 与 `packages/cli/src/skill-lock.json` 的差异后运行 `pnpm check` 和预览验证。不要在快照上直接编辑。
 - `pnpm package:preview` 构建并核对四个 npm 包，在 `dist/preview-*` 写入安装说明、本地包、依赖锁与固定版 Skill。生成后会在独立的临时用户目录执行冻结安装，验证离线技能接入、示例导入与项目恢复。技能只保存一份，位于 CLI 包内。构建预览和执行 `setup` 都不访问 GitHub。维护者可设置 `RUNWOVE_SKILL_SOURCE` 额外验证本地技能目录是否与该版本一致。可将整个新目录复制到另一台机器。目录中的 `runwove` 是工作台程序，内置的 `web/example.zip` 只包含视频工作流源文件。
 - 构建后运行 `pnpm smoke:package`。在 Linux 上用临时注册表和空的用户目录实际执行 `pnpm dlx runwove`，验证包内技能安装、启动与重复接入，通过本机 Web 导入示例，再用 CLI 和 MCP 查找同一版本。测试会从 npm 下载第三方依赖。
-- 维护者确认 npm 发布权限及四个包对应的 Trusted Publisher 配置后，才运行 `pnpm release`。bumpp 同步工作区版本、签名提交并推送签名标签。只有 `v*` 标签触发 [release.yaml](.github/workflows/release.yaml)。发布前核对版本、公开包名单、依赖和文件范围，拒绝占位版本 `0.0.0`。预发布版本使用 `next`，稳定版本使用 `latest`。
+- 四个 npm 包的 Trusted Publisher 都指向 `runwove/runwove` 的 `release.yaml`。首次手动发布的 `0.0.1` 没有对应的发布标签。后续发布运行 `pnpm release`。bumpp 同步工作区版本、签名提交并推送签名标签。只有 `v*` 标签触发 [release.yaml](.github/workflows/release.yaml)。发布前核对版本、公开包名单、依赖和文件范围，拒绝占位版本 `0.0.0`。预发布版本使用 `next`，稳定版本使用 `latest`。
 
 本仓库采用 [MIT 许可证](LICENSE)。第三方工作流的授权由各自作者声明。
 
@@ -285,6 +294,6 @@ Runwove 规划了五类可复用资源。工作流（Workflow）组织任务，�
 
 首期优先支持 Host 模式。用户在 Codex、WorkBuddy 等工作台中通过 [Runwove Skill](https://github.com/runwove/skills) 选择订阅或本地工作流。当前会话负责创作和展示结果，Runwove Local 通过 CLI 或 MCP 管理包、环境、配置、项目进度和产物。
 
-计划通过 `pnpm dlx runwove` 启动独立的本地 Web 应用。已安装且依赖齐备的本地工作流无需登录 Runwove Cloud。远程模型和其他外部服务仍可能需要联网与授权。
+使用 `pnpm dlx runwove` 可打开本机设置。已安装且依赖齐备的本地工作流无需登录 Runwove Cloud。远程模型和其他外部服务仍可能需要联网与授权。
 
-Runwove Cloud 计划部署在 Cloudflare 上，先负责发布、订阅、版本更新和分发。云端调度与设备 Connector 属于后续扩展。云端服务与 npm 包尚未上线。
+Runwove Cloud 计划部署在 Cloudflare 上，先负责发布、订阅、版本更新和分发。云端调度与设备 Connector 属于后续扩展。云端服务尚未上线。
