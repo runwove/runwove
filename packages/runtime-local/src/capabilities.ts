@@ -1,24 +1,29 @@
 import type { HostManifest } from '@runwove/schema'
+import type { ToolPin } from './project'
+import type { Installation } from './registry'
 import semver from 'semver'
 
 export const archiveCapability = 'archive.create'
 
 // One offer per tool, model and capability. The caller supplies effective model
 // features and opaque connection IDs, never credentials or package-supplied code.
-export interface ToolOffer {
-  tool: string
-  version: string
-  digest: string
-  capability: string
-  contract: string
+export interface ToolOffer extends ToolPin {
   features: readonly string[]
-  model?: string
-  connection?: string
-  alias?: string
+}
+
+export interface ToolScope {
+  projectId: string
+  workflow: Installation
+  toolPins?: Record<string, ToolPin>
+}
+
+export interface ToolAccess {
+  offers: readonly ToolOffer[]
+  isAuthorized: (scope: Pick<ToolScope, 'projectId' | 'workflow'>, alias: string, offer: ToolPin) => boolean
 }
 
 export interface ToolSelection {
-  offer: ToolOffer
+  offer: ToolPin
   isAuthorized: (manifest: HostManifest, alias: string, offer: ToolOffer) => boolean
 }
 
@@ -40,7 +45,7 @@ const builtins: readonly ToolOffer[] = [
   }),
 ]
 
-function sameBinding(a: ToolOffer, b: ToolOffer) {
+export function sameBinding(a: ToolPin, b: ToolPin) {
   return a.tool === b.tool && a.version === b.version && a.digest === b.digest
     && a.model === b.model && a.connection === b.connection
     && a.capability === b.capability && a.contract === b.contract && a.alias === b.alias
@@ -67,6 +72,8 @@ export function resolveCapability(manifest: HostManifest, alias: string, offers 
     offer.capability === id && offer.alias === requirement.tool
     && range.test(offer.contract)
     && features.every(feature => offer.features.includes(feature)))
+  if (!candidates.length && selection)
+    return unavailable('原绑定不可用，请检查实现和模型特性')
   if (!candidates.length)
     return unavailable(`尚未绑定 ${id} ${requirement.version} ${requirement.features?.join(', ') ?? ''}`.trim())
   // A recommendation cannot authorize a provider or replace a missing binding.
@@ -80,4 +87,37 @@ export function resolveCapability(manifest: HostManifest, alias: string, offers 
   if (selection && !selection.isAuthorized(manifest, alias, match))
     return unavailable('请为当前工作流授权所选工具和连接', candidates)
   return { tool: match.tool, version: match.version, candidates }
+}
+
+// Project state and host responses only contain public binding identifiers.
+export function pinTool(offer: ToolPin): ToolPin {
+  const { tool, version, digest, capability, contract, model, connection, alias } = offer
+  return {
+    tool,
+    version,
+    digest,
+    capability,
+    contract,
+    model,
+    connection,
+    alias,
+  }
+}
+
+export function projectCapability(manifest: HostManifest, alias: string, run: ToolScope, access?: ToolAccess, pin = run.toolPins?.[alias]) {
+  const requirement = manifest.requires?.capabilities?.[alias]
+  if (!Object.hasOwn(manifest.requires?.capabilities ?? {}, alias) || !requirement)
+    throw new Error('清单未声明此能力')
+  // Never substitute another implementation for the built-in delivery tool.
+  if ((requirement.capability ?? alias) === archiveCapability)
+    return resolveCapability(manifest, alias)
+  return resolveCapability(manifest, alias, access?.offers ?? [], pin
+    ? {
+        offer: pin,
+        isAuthorized: (_, key, candidate) => access?.isAuthorized({
+          projectId: run.projectId,
+          workflow: run.workflow,
+        }, key, pinTool(candidate)) === true,
+      }
+    : undefined)
 }

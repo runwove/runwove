@@ -40,6 +40,17 @@ const artifact = T.Object({
   ]),
 })
 
+const toolPin = T.Object({
+  tool: T.String(),
+  version: T.String(),
+  digest: T.String(),
+  capability: T.String(),
+  contract: T.String(),
+  model: T.Optional(T.String()),
+  connection: T.Optional(T.String()),
+  alias: T.Optional(T.String()),
+}, { additionalProperties: false })
+
 const state = T.Object({
   schemaVersion: T.Literal(1),
   projectId: uuid,
@@ -47,6 +58,7 @@ const state = T.Object({
   requestId: uuid,
   revision: T.Integer({ minimum: 1 }),
   workflow: installation,
+  toolPins: T.Optional(T.Record(T.String(), toolPin)),
   stage: T.String(),
   status: T.Union([
     T.Literal('active'),
@@ -65,6 +77,7 @@ const state = T.Object({
   })),
 })
 
+export type ToolPin = Static<typeof toolPin>
 export type Run = Static<typeof state>
 export type Artifact = Static<typeof artifact>
 export interface Project {

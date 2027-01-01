@@ -1,11 +1,13 @@
+import type { ToolAccess } from './capabilities'
 import type { Bundle } from './delivery'
 import type { Options } from './doctor'
-import type { Project, Run } from './project'
+import type { Project, Run, ToolPin } from './project'
 import type { Installation } from './registry'
 import type { Workflow } from './workflow'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { changedFiles, currentArtifacts, currentDigest, invalidate, submit } from './artifacts'
+import { pinTool, projectCapability, sameBinding } from './capabilities'
 import { bundle, planArchive } from './delivery'
 import { trackProject } from './discovery'
 import { diagnose, resolveValues } from './doctor'
@@ -18,6 +20,7 @@ export type Action =
   | ({ type: 'bundle', allow: string } & Bundle)
   | { type: 'approve' }
   | { type: 'reject', feedback: string }
+  | { type: 'bind', alias: string, offer: ToolPin }
   | { type: 'configure', options: Options }
   | { type: 'stage', stage: string }
   | { type: 'cancel' | 'pause' | 'resume' | 'finish' }
@@ -43,9 +46,9 @@ function assignments(workflow: Workflow, options: Options) {
   }
 }
 
-async function describe(ctx: Project, run: Run, workflow: Workflow, verify: boolean) {
+async function describe(ctx: Project, run: Run, workflow: Workflow, verify: boolean, access?: ToolAccess) {
   const pending = run.artifacts.find(a => a.status === 'pending')
-  const report = await diagnose(workflow, run)
+  const report = await diagnose(workflow, run, { run, access })
   const modified = verify
     ? await changedFiles(ctx, currentArtifacts(run))
     : []
@@ -66,6 +69,8 @@ async function describe(ctx: Project, run: Run, workflow: Workflow, verify: bool
     config: run.config,
     findings: report.findings,
     bindings: report.bindings,
+    toolPins: run.toolPins ?? {},
+    candidates: report.candidates,
     modified: modified.map(a => a.id),
     pending,
     feedback: run.feedback,
@@ -86,7 +91,7 @@ async function describe(ctx: Project, run: Run, workflow: Workflow, verify: bool
   }
 }
 
-export async function startRun(project: string, workflow: Installation, options: Options = {}) {
+export async function startRun(project: string, workflow: Installation, options: Options = {}, access?: ToolAccess) {
   const ctx = await openProject(project)
   const loaded = await openInstalled(workflow)
   const run = await mutate(ctx, async (previous) => {
@@ -102,6 +107,7 @@ export async function startRun(project: string, workflow: Installation, options:
       requestId: randomUUID(),
       revision: 1,
       status: 'active',
+      toolPins: previous?.toolPins,
       ...assignments(loaded, {
         ...options,
         config: {
@@ -114,15 +120,15 @@ export async function startRun(project: string, workflow: Installation, options:
     }
   })
   return {
-    ...await describe(ctx, run, loaded, false),
+    ...await describe(ctx, run, loaded, false, access),
     ...await trackProject(ctx, workflow.digest),
   }
 }
 
-export async function status(project: string, verify = false) {
+export async function status(project: string, verify = false, access?: ToolAccess) {
   const ctx = await openProject(project)
   const run = await projectRun(ctx)
-  return describe(ctx, run, await openInstalled(run.workflow), verify)
+  return describe(ctx, run, await openInstalled(run.workflow), verify, access)
 }
 
 export async function readSkill(project: string, name: string) {
@@ -141,7 +147,7 @@ export async function previewBundle(project: string, options: Bundle) {
   return planArchive(run, await openInstalled(run.workflow), options)
 }
 
-async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action) {
+async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action, access?: ToolAccess) {
   if (ended(run))
     throw new Error('运行已结束')
   if (action.type === 'cancel') {
@@ -181,6 +187,29 @@ async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action)
     run.stage = action.stage
     return
   }
+  if (action.type === 'bind') {
+    const { alias, offer } = action
+    const { manifest } = workflow
+    const check = projectCapability(manifest, alias, run, access, offer)
+    if (!check.tool)
+      throw new Error(check.reason)
+    const requirement = manifest.requires!.capabilities![alias]!
+    if (Object.entries(requirement.requiredWhen ?? {}).some(([key, value]) => run.config[key] !== value))
+      throw new Error('当前配置未启用此能力')
+    const match = check.candidates.find(candidate => sameBinding(candidate, offer))
+    if (!match || match.tool.startsWith('builtin:'))
+      throw new Error('不可替换内置工具')
+    const previous = run.toolPins?.[alias]
+    if (!previous || !sameBinding(previous, match)) {
+      const affected = currentArtifacts(run).filter(item => !requirement.stage || requirement.stage === item.stage)
+      invalidate(run, affected.map(item => item.revision))
+      run.toolPins = {
+        ...run.toolPins,
+        [alias]: pinTool(match),
+      }
+    }
+    return
+  }
   if (action.type === 'configure') {
     const { inputs, config } = action.options
     const next = assignments(workflow, {
@@ -212,7 +241,8 @@ async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action)
     Object.assign(run, next)
     return
   }
-  if (!(await diagnose(workflow, run)).ready)
+  const report = await diagnose(workflow, run, { run, access })
+  if (!report.ready)
     throw new Error('当前阶段有阻塞项，请查看 status')
   if (action.type === 'bundle')
     return bundle(ctx, run, workflow, action)
@@ -234,12 +264,15 @@ async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action)
     if (!active.some(a => a.id === id && a.status === 'approved'))
       throw new Error(`缺少已确认的产物 ${id}`)
   }
+  const missing = report.findings.find(item => item.severity === 'later')
+  if (missing)
+    throw new Error(`阶段 ${missing.stage} 仍有缺项 ${missing.field}`)
   if ((await changedFiles(ctx, active)).length)
     throw new Error('文件已修改或缺失，请重新登记')
   run.status = 'completed'
 }
 
-export async function updateRun(project: string, request: Request) {
+export async function updateRun(project: string, request: Request, access?: ToolAccess) {
   const ctx = await openProject(project)
   const { requestId, revision, action } = request
   let loaded: Workflow | undefined
@@ -261,7 +294,7 @@ export async function updateRun(project: string, request: Request) {
     if (previous.revision !== revision || previous.requestId !== requestId)
       throw new Error('修订已过期，请重新读取 status')
     loaded = await openInstalled(previous.workflow)
-    await apply(ctx, previous, loaded, action)
+    await apply(ctx, previous, loaded, action, access)
     previous.revision++
     previous.requestId = randomUUID()
     const digest = action.type === 'submit'
@@ -276,7 +309,7 @@ export async function updateRun(project: string, request: Request) {
     return previous
   })
   return {
-    ...await describe(ctx, run, loaded ?? await openInstalled(run.workflow), action.type === 'resume'),
+    ...await describe(ctx, run, loaded ?? await openInstalled(run.workflow), action.type === 'resume', access),
     receipt,
   }
 }

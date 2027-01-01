@@ -1,4 +1,6 @@
 import type { Field } from '@runwove/schema'
+import type { ToolAccess, ToolScope } from './capabilities'
+import type { ToolPin } from './project'
 import type { Workflow } from './workflow'
 import { constants } from 'node:fs'
 import { access, stat } from 'node:fs/promises'
@@ -6,7 +8,7 @@ import { delimiter, isAbsolute, join } from 'node:path'
 import process from 'node:process'
 import { checkValue, isPrivate } from '@runwove/schema'
 import semver from 'semver'
-import { resolveCapability } from './capabilities'
+import { archiveCapability, pinTool, projectCapability, resolveCapability } from './capabilities'
 
 export interface Options {
   stage?: string
@@ -65,7 +67,7 @@ export function resolveValues(fields: Record<string, Field> = {}, values: Record
   return resolved
 }
 
-export async function diagnose({ manifest: m, stages, root }: Workflow, options: Options = {}) {
+export async function diagnose({ manifest: m, stages, root }: Workflow, options: Options = {}, context?: { run: ToolScope, access?: ToolAccess }) {
   const stage = options.stage ?? stages.keys().next().value
   if (!stage || !stages.has(stage))
     throw new Error(`未知阶段 ${stage}`)
@@ -120,11 +122,16 @@ export async function diagnose({ manifest: m, stages, root }: Workflow, options:
     const issue = await checkLock(root, packages, env?.packageManager)
     report('dependencies.packages', issue ?? '已核对直接依赖声明，尚不支持准备第三方依赖环境', packages.stage)
   }
+  const candidates: Record<string, ToolPin[]> = Object.create(null)
   const bindings: Record<string, string> = Object.create(null)
   for (const [alias, cap] of Object.entries(m.requires?.capabilities ?? {})) {
     if (cap.requiredWhen && !meets(cap.requiredWhen))
       continue
-    const binding = resolveCapability(m, alias)
+    const binding = context
+      ? projectCapability(m, alias, context.run, context.access)
+      : resolveCapability(m, alias)
+    if ((cap.capability ?? alias) !== archiveCapability && binding.candidates.length)
+      candidates[alias] = binding.candidates.map(pinTool)
     if (binding.tool)
       bindings[alias] = binding.tool
     else
@@ -136,5 +143,6 @@ export async function diagnose({ manifest: m, stages, root }: Workflow, options:
     ready: !findings.some(item => item.severity === 'blocking'),
     findings,
     bindings,
+    candidates,
   }
 }

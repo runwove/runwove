@@ -21,6 +21,8 @@ pnpm dev doctor examples/video-production --input topic="Flash Share" --stage na
 
 使用 `--json` 可供工作台解析。退出码 0 表示通过，1 表示命令或数据错误，2 表示当前阶段仍有阻塞项。运行 `pnpm check` 检查类型、代码风格和测试，`pnpm build` 构建后可用 `node packages/cli/bin/runwove.mjs --help` 查看命令。
 
+宿主接入 `@runwove/runtime-local` 时可向 `startRun`、`status` 和 `updateRun` 提供 `ToolAccess`。从 `candidates` 选择实现，经用户确认后回交 `{ type: 'bind', alias, offer }`。项目只存工具、契约、模型和连接的标识。恢复时重新向宿主核对授权，缺少原工具不会自动换服务。更换绑定会使对应阶段及下游产物待复核。单次试音、费用和外发仍需另行确认。
+
 ## 打包与安装
 
 ```sh
@@ -65,7 +67,7 @@ pnpm dev submit script 文稿.md --project ./demo --revision "$REV" --request "$
 - `waiting_host` 表示工作台可以按 `task.instructions` 继续创作。`waiting_user` 时查看 `pending`、`modified` 和 `findings`，展示对应产物或缺失项。
 - 用户审阅本次版本后才能调用 `approve` 或 `reject "修改意见"`。工作台通过 `stage storyboard` 等命令选择下一阶段。可用 `configure --config voiceMode=none` 修改普通配置。上述写操作均需带上项目路径、修订号和请求 ID。
 - 登记时用 `--from script` 指明已确认的上游产物，可重复传入。未指定时依赖当前全部已确认产物。修订稿件后受影响的产物会标为 `stale`。
-- `pause` 暂停，`resume` 重新核对项目文件并恢复，`cancel` 取消后续操作。`finish` 核对必需产物与审核状态。已结束的运行会在下次启动时归档。
+- `pause` 暂停，`resume` 重新核对项目文件并恢复，`cancel` 取消后续操作。`finish` 核对必需产物、审核状态和其他阶段仍缺少的必需项。已结束的运行会在下次启动时归档。
 
 ### 返工与历史对照
 
