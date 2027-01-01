@@ -1,7 +1,7 @@
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { diagnose, loadWorkflow } from '@runwove/runtime-local'
+import { diagnose, loadWorkflow, packWorkflow } from '@runwove/runtime-local'
 import { parseManifest } from '@runwove/schema'
 import { expect, it } from 'vitest'
 
@@ -15,6 +15,7 @@ entry: WORKFLOW.md
 it.each([
   'kind: tool',
   'version: bogus',
+  'environment: {packageManager: pnpm@latest}',
   'unknown: field',
   'inputs: {key: {type: secret, title: Key, default: token}}',
   'permissions: {tools: [missing]}',
@@ -76,4 +77,62 @@ it('blocks only the requested stage for conditional requirements', async () => {
     config: { voiceSpeed: 0 },
   })).rejects.toThrow(/voiceSpeed/)
   await expect(diagnose(workflow, { stage: 'invalid' })).rejects.toThrow(/未知/)
+})
+
+it('inspects staged pnpm locks while leaving earlier tasks accessible', async ({ onTestFinished }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'runwove-lock-'))
+  onTestFinished(() => rm(dir, { recursive: true, force: true }))
+  await writeFile(join(dir, 'WORKFLOW.md'), '## script\nWrite\n## render\nBuild')
+  await writeFile(join(dir, 'runwove.yaml'), `${base}
+environment: {packageManager: pnpm@12.31.0}
+dependencies:
+  packages: {manifest: package.json, lockfile: pnpm-lock.yaml, stage: render}
+`)
+  await writeFile(join(dir, 'package.json'), JSON.stringify({
+    dependencies: { yaml: '^2' },
+    scripts: { prepare: 'exit 1' },
+  }))
+  const lock = join(dir, 'pnpm-lock.yaml')
+  const contents = `---
+lockfileVersion: '9.0'
+importers:
+  .:
+    packageManagerDependencies:
+      pnpm: {version: 12.31.0}
+---
+lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      yaml: {specifier: '^2', version: '2.9.1'}
+`
+  await writeFile(lock, contents)
+  const workflow = await loadWorkflow(dir)
+  const first = await diagnose(workflow)
+  expect(first.ready).toBe(true)
+  expect(first.findings).toContainEqual(expect.objectContaining({
+    severity: 'later',
+    message: expect.stringContaining('已核对'),
+  }))
+  const packed = await packWorkflow(dir, join(dir, 'sample.zip'))
+  expect(packed.files).toEqual([
+    'WORKFLOW.md',
+    'package.json',
+    'pnpm-lock.yaml',
+    'runwove.yaml',
+  ])
+  for (const invalid of [
+    contents.replace('^2', '^3'),
+    contents.replace('12.31.0', '12.0.0'),
+    'not a lock',
+  ]) {
+    await writeFile(lock, invalid)
+    const result = await diagnose(workflow, { stage: 'render' })
+    expect(result.ready).toBe(false)
+    expect(result.findings).toContainEqual(expect.objectContaining({
+      severity: 'blocking',
+      field: 'dependencies.packages',
+      message: expect.stringMatching(/不一致|有效的/),
+    }))
+  }
 })

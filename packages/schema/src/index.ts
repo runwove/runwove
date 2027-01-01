@@ -112,6 +112,9 @@ export function parseManifest(source: string): HostManifest {
     fail('version', '版本无效')
   if (data.environment?.node && !semver.validRange(data.environment.node))
     fail('environment.node', '版本范围无效')
+  const manager = data.environment?.packageManager
+  if (manager && (!manager.startsWith('pnpm@') || semver.valid(manager.slice(5)) !== manager.slice(5)))
+    fail('environment.packageManager', '请使用 pnpm@精确版本')
   checkConditions(data)
   const capabilities = data.requires?.capabilities ?? {}
   for (const [name, cap] of Object.entries(capabilities)) {

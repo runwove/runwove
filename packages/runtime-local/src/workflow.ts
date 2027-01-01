@@ -100,6 +100,9 @@ export async function loadWorkflow(source: string): Promise<Workflow> {
   for (const ref of refs)
     await localFile(root, ref)
   for (const group of [
+    packages
+      ? [packages]
+      : [],
     manifest.environment?.tools,
     manifest.requires?.capabilities,
     manifest.config,

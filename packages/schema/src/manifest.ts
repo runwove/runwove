@@ -81,7 +81,11 @@ export const hostSchema = obj({
     }))),
   })),
   dependencies: opt(obj({
-    packages: opt(obj({ manifest: text, lockfile: text })),
+    packages: opt(obj({
+      manifest: text,
+      lockfile: text,
+      stage: opt(id),
+    })),
   })),
   requires: opt(obj({
     capabilities: opt(map(capability, T.String({ pattern: '^[a-zA-Z][a-zA-Z0-9._-]*$' }))),

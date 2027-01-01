@@ -25,13 +25,16 @@ export function packagePath(raw: string) {
 
 // Only include explicitly declared files. Never walk the user's working tree.
 export async function packageFiles({ root, manifest: m }: Workflow) {
+  const packages = m.dependencies?.packages
   const paths = new Set([
     'runwove.yaml',
     m.entry,
     ...Object.values(m.skills ?? {}),
     ...Object.values(m.resources ?? {}),
     ...Object.values(m.tools ?? {}).map(tool => tool.entry),
-    ...Object.values(m.dependencies?.packages ?? {}),
+    ...packages
+      ? [packages.manifest, packages.lockfile]
+      : [],
   ].map(packagePath))
   for (const path of ['README.md', 'LICENSE', 'workflow.lock']) {
     if (await fileInfo(join(root, path)))

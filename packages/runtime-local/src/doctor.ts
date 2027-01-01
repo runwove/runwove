@@ -65,7 +65,7 @@ export function resolveValues(fields: Record<string, Field> = {}, values: Record
   return resolved
 }
 
-export async function diagnose({ manifest: m, stages }: Workflow, options: Options = {}) {
+export async function diagnose({ manifest: m, stages, root }: Workflow, options: Options = {}) {
   const stage = options.stage ?? stages.keys().next().value
   if (!stage || !stages.has(stage))
     throw new Error(`未知阶段 ${stage}`)
@@ -107,8 +107,19 @@ export async function diagnose({ manifest: m, stages }: Workflow, options: Optio
     if (!checked.get(tool.name))
       report(`environment.tools.${tool.name}`, '未在 PATH 找到工具', tool.stage, tool.required === false)
   }
-  if (m.dependencies?.packages)
-    report('dependencies.packages', '尚不支持准备第三方依赖环境')
+  const packages = m.dependencies?.packages
+  if (env?.packageManager) {
+    const version = process.env.npm_config_user_agent?.match(/^pnpm\/([^ ]+)/)?.[1]
+    if (!await installed('pnpm'))
+      report('environment.packageManager', `未在 PATH 找到 ${env.packageManager}`, packages?.stage)
+    else if (!version || `pnpm@${version}` !== env.packageManager)
+      report('environment.packageManager', `需要 ${env.packageManager}，当前启动器版本${version ?? '未知'}`, packages?.stage)
+  }
+  if (packages) {
+    const { checkLock } = await import('./lock')
+    const issue = await checkLock(root, packages, env?.packageManager)
+    report('dependencies.packages', issue ?? '已核对直接依赖声明，尚不支持准备第三方依赖环境', packages.stage)
+  }
   const bindings: Record<string, string> = Object.create(null)
   for (const [alias, cap] of Object.entries(m.requires?.capabilities ?? {})) {
     if (cap.requiredWhen && !meets(cap.requiredWhen))
