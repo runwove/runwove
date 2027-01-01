@@ -1,5 +1,5 @@
 import type { Request } from './run'
-import type { SpeechSample } from './speech'
+import type { SpeechExcerpt, SpeechSample } from './speech'
 import { pinTool, resolveCapability, sameBinding } from './capabilities'
 import { endpoint, minimaxOffer, minimaxSpeech } from './minimax'
 import { change, connections, granted, grantFor, hash, providerAccess, readKey, scope } from './profile'
@@ -93,7 +93,7 @@ async function sampleAccess(path: string, alias: string) {
   return access
 }
 
-export async function previewLocalSpeech(path: string, sample: SpeechSample) {
+export async function previewLocalSpeech(path: string, sample: SpeechSample | SpeechExcerpt) {
   return previewSpeech(path, sample, await sampleAccess(path, sample.alias))
 }
 

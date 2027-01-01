@@ -13,6 +13,8 @@ const help = `Runwove · 本地工作流
   runwove prepare <名称@版本>           预览依赖环境，确认后附加 --allow 计划ID
   runwove uninstall <名称@版本>         预览卸载，确认后附加 --allow 计划ID
   runwove provider add minimax          临时打开本机连接页，仅在浏览器中填写密钥
+  runwove provider bind <能力> <连接ID>  请求本机确认项目授权，需 --project --revision --request
+  runwove provider sample <能力> <产物ID> 预览单次试音，另需 --from 文稿ID --line 行号 [--start 起点 --length 长度]
   runwove provider list                查看本机服务连接和凭据可用状态
   runwove list                          列出已安装工作流
   runwove pack <目录> --output <文件>   打包工作流 ZIP
@@ -122,6 +124,9 @@ async function main() {
       'source': { type: 'string' },
       'run': { type: 'string' },
       'at': { type: 'string' },
+      'line': { type: 'string' },
+      'start': { type: 'string' },
+      'length': { type: 'string' },
       'scope': { type: 'string' },
       'group': { type: 'string' },
       'request': { type: 'string' },
@@ -146,6 +151,54 @@ async function main() {
     console.log(help)
     return
   }
+  if (command === 'provider' && (source === 'bind' || source === 'sample')) {
+    const allowed = [
+      'project',
+      'revision',
+      'request',
+      'json',
+    ]
+    if (source === 'sample')
+      allowed.push('from', 'line', 'start', 'length')
+    const [, , alias, target] = positionals
+    const revision = Number(values.revision)
+    if (!alias || !target || positionals.length !== 4 || !values.project || !values.request || !Number.isSafeInteger(revision)
+      || revision < 1 || Object.keys(values).some(k => !allowed.includes(k))) {
+      throw new Error('请指定能力、连接或产物，以及 --project、--revision 和 --request。仅支持用户在本机页面确认')
+    }
+    const cursor = { alias, requestId: values.request, revision }
+    const { startInteraction } = await import('./web')
+    const root = new URL('../web/', import.meta.url)
+    if (source === 'bind') {
+      return startInteraction(root, {
+        type: 'approval',
+        project: values.project,
+        request: { ...cursor, kind: 'bind', connection: target },
+      }, !!values.json, true)
+    }
+    const from = values.from?.[0]
+    if (!from || values.from?.length !== 1 || !values.line)
+      throw new Error('试音需要一个 --from 文稿ID 和 --line 行号')
+    return startInteraction(root, {
+      type: 'approval',
+      project: values.project,
+      request: {
+        ...cursor,
+        kind: 'sample',
+        id: target,
+        from,
+        line: Number(values.line),
+        start: values.start === undefined
+          ? undefined
+          : Number(values.start),
+        length: values.length === undefined
+          ? undefined
+          : Number(values.length),
+      },
+    }, !!values.json, true)
+  }
+  if (values.line !== undefined || values.start !== undefined || values.length !== undefined)
+    throw new Error('--line、--start 和 --length 仅用于 provider sample')
   if (command === 'provider' && source === 'add') {
     if (positionals.length !== 3 || positionals[2] !== 'minimax' || Object.keys(values).some(key => !['json', 'no-open'].includes(key)))
       throw new Error('用法 runwove provider add minimax [--json] [--no-open]，请勿在命令行提供密钥')

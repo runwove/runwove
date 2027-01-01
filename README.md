@@ -92,9 +92,22 @@ pnpm dev doctor examples/video-production --input topic="Flash Share" --stage na
 ### 在浏览器配置 MiniMax 试音
 
 1. 先用 `pnpm dev provider list --json` 核对本机已有连接。需要新增时，让工作台调用 `provider add minimax --json`，或在源码目录运行 `pnpm dev provider add minimax`。平台会尝试打开独立的本机页面，用户在此填写中国区 MiniMax API Key，保存到系统凭据存储。保存过程不发起服务请求。「本机可用」只表示当前进程可读取凭据，尚未验证账号、余额或音色权限。请勿把 Key 发给 AI、写入工作流或作为命令参数。
-2. 视频项目选择 `synthesize`，填写已激活并有权使用的音色 ID。在项目的「配音服务」检查连接、工作流版本、工具、模型和接收方，再授权当前项目。已确认文稿后，让会话进入 `narration` 阶段，刷新页面。
-3. 选择通过审阅的文稿和试音产物，填写不超过 300 个 UTF-16 代码单元的单行原文。预览时核对发送片段、音色、语速、接收方和费用。仅在确认已激活音色并点击付费试音后，Local 才向 MiniMax 发送一次合成请求。成功后回到原项目审阅 WAV。整片配音、克隆和投稿不在授权范围内。
-4. 在项目中可撤销本项目的授权。更换密钥时添加新连接，重新绑定后移除旧连接。移除连接会删除本机密钥并撤销该连接的所有授权，保留项目、已生成文件和服务商账号。需要在服务端使旧 Key 失效时，请在服务商控制台撤销。
+2. 视频项目选择 `synthesize`，填写已激活并有权使用的音色 ID。工作台调用 `provider bind` 打开项目授权页。检查连接、工作流版本、工具、模型和接收方后再授权。授权不会发送原文。
+3. 确认文稿后，让会话进入 `narration` 阶段。工作台用 `provider sample` 从已审核的文稿快照选择原文，自动打开单次试音确认页。预览时核对发送片段、音色、语速、接收方和费用。仅在确认已激活音色并点击付费试音后，Local 才向 MiniMax 发送一次合成请求。成功后回到原会话审阅 WAV。整片配音、克隆和投稿不在授权范围内。
+4. 也可主动打开项目的「配音服务」查看授权、手动预览试音或撤销授权。更换密钥时添加新连接，重新绑定后移除旧连接。移除连接会删除本机密钥并撤销该连接的所有授权，保留项目、已生成文件和服务商账号。需要在服务端使旧 Key 失效时，请在服务商控制台撤销。
+
+工作台调用示例使用视频示例的能力别名和产物 ID。每次请求前从 `status --verify --json` 读取同一项目的最新 `revision` 和 `requestId`。授权完成后要重新读取，不能沿用首次参数。
+
+```sh
+runwove provider bind speech.synthesize "$connectionId" --project "$project" --revision "$revision" --request "$requestId" --json
+runwove status --verify --project "$project" --json
+# 更新 revision 和 requestId 后，按用户需求选取已审文稿的指定行
+runwove provider sample speech.synthesize voicePreview --from script --line 2 --project "$project" --revision "$revision" --request "$requestId" --json
+```
+
+`--line` 从 1 开始，空行计入行号。可选 `--start` 和 `--length` 按 Unicode 码点计数，起点默认为 1，长度默认到行尾。所选单行必须非空且不超过 300 个 UTF-16 代码单元。越界直接拒绝，不截断。CLI 参数无需携带原文。授权和试音只允许在平台页面确认，不接受 `--allow` 或 `--no-open`，终端不输出页面链接。
+
+两条命令的 `ready` 只表示等待。末行 `authorized` 或 `sampled` 带新修订号，后者仍需审阅。收到 `cancelled`、`expired`、`check_required` 或丢失回执时先核对状态。若有 `unresolved`，请在本机核对服务记录，不自动重发。
 
 临时连接页只允许新增连接和取消。默认 JSON 首行只返回 `ready`，保存后返回 `connected` 和 `connectionId`。取消或十分钟超时分别返回 `cancelled` 和 `expired`。回执缺失时重读 `provider list`，避免重复添加。仅在本机手动打开或自动化测试时使用 `--no-open`，此时链接包含访问凭证。工作流作者界面无法添加或读取连接。
 

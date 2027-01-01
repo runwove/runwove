@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 
-export function localApp(root: string, token: string, host: () => string, page: '/' | '/view' | '/connection') {
+export function localApp(root: string, token: string, host: () => string, page: '/' | '/view' | '/connection' | '/approval') {
   const app = new Hono()
   app.use('*', async (c, next) => {
     const origin = c.req.header('origin')

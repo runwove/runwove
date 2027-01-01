@@ -16,31 +16,10 @@ const bin = resolve('packages/cli/bin/runwove.mjs')
 const env = { ...process.env, RUNWOVE_HOME: home }
 const key = `test-${randomUUID()}`
 const alias = 'speech.synthesize'
-const preload = join(home, 'transport.mjs')
+const preload = resolve('scripts/fixtures/speech.mjs')
 const sent = join(home, 'sent')
 const script = '试音内容'
 
-// Block outbound fetch entirely in the test server. The production CLI does
-// not expose a URL override, test flag or key parameter.
-await writeFile(preload, `
-import { writeFile } from 'node:fs/promises'
-import assert from 'node:assert/strict'
-globalThis.fetch = async (url, init) => {
-  assert.equal(url, 'https://api.minimax.cn/v1/t2a_v2')
-  assert.equal(init.redirect, 'error')
-  assert.match(init.headers.Authorization, /^Bearer test-/)
-  assert.equal(JSON.parse(init.body).text, '${script}')
-  await writeFile(${JSON.stringify(sent)}, 'sent', { flag: 'wx' })
-  const frame = {
-    base_resp: { status_code: 0 },
-    data: {status: 2, audio: '0000'.repeat(32000), subtitles: [
-      { timestamped_words: [{ word: '${script}', time_begin: 0, time_end: 1000 }] }
-    ]},
-    extra_info: { usage_characters: 8 }
-  }
-  return new Response('data: ' + JSON.stringify(frame) + '\\n\\n', { headers: { 'Content-Type': 'text/event-stream' } })
-}
-`)
 const server = spawn(process.execPath, [
   '--import',
   pathToFileURL(preload).href,

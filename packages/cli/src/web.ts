@@ -1,3 +1,4 @@
+import type { ApprovalRequest } from '@runwove/runtime-local'
 import type { Development } from '../../../apps/local/server/development'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -6,9 +7,9 @@ import { access } from 'node:fs/promises'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
-import { openView } from '@runwove/runtime-local'
+import { openProviderApproval, openView } from '@runwove/runtime-local'
 import { createApp } from '../../../apps/local/server/index'
-import { createConnectionApp, createViewApp } from '../../../apps/local/server/view'
+import { createApprovalApp, createConnectionApp, createViewApp } from '../../../apps/local/server/view'
 
 async function listen<T extends { app: ReturnType<typeof createApp>['app'], dispose: () => unknown }>(
   root: URL,
@@ -65,25 +66,39 @@ function openBrowser(url: string, onFailure: () => void) {
   child.unref()
 }
 
-type Interaction = { type: 'view', project: string, id: string } | { type: 'connection' }
+type Interaction =
+  | { type: 'view', project: string, id: string }
+  | { type: 'connection' }
+  | { type: 'approval', project: string, request: ApprovalRequest }
+
+async function openSession(root: URL, target: Interaction) {
+  if (target.type === 'connection')
+    return listen(root, 0, createConnectionApp)
+  if (target.type === 'approval') {
+    const approval = await openProviderApproval(target.project, target.request)
+    return listen(root, 0, (dir, token, host) => createApprovalApp(dir, token, host, approval))
+  }
+  const view = await openView(target.project, target.id)
+  return listen(root, 0, (dir, token, host) => createViewApp(dir, token, host, view))
+}
 
 export async function startInteraction(root: URL, target: Interaction, json: boolean, autoOpen: boolean) {
-  const view = target.type === 'view'
-    ? await openView(target.project, target.id)
-    : undefined
-  const { url, instance, server } = await listen(root, 0, (dir, token, host) => view
-    ? createViewApp(dir, token, host, view)
-    : createConnectionApp(dir, token, host))
+  const protectedPage = target.type === 'approval'
+  if (protectedPage && !autoOpen)
+    throw new Error('授权和试音只能由本机浏览器确认')
+  const { url, instance, server } = await openSession(root, target)
   const link = url(target.type)
   console.log(json
     ? JSON.stringify({
         status: 'ready',
         url: autoOpen ? undefined : link,
       })
-    : `本机交互链接（请勿转发）\n${link}`)
+    : protectedPage
+      ? '请在本机浏览器核对并确认操作'
+      : `本机交互链接（请勿转发）\n${link}`)
   if (autoOpen) {
     openBrowser(link, () => {
-      if (json) {
+      if (json || protectedPage) {
         console.error('无法打开本机浏览器，请回到会话继续')
         instance.dispose()
       }
@@ -99,6 +114,15 @@ export async function startInteraction(root: URL, target: Interaction, json: boo
     setTimeout(() => server.closeAllConnections(), 1000).unref()
   if (json) {
     console.log(JSON.stringify(result))
+  }
+  else if (result.status === 'authorized') {
+    console.log('项目授权完成，未发送试音请求')
+  }
+  else if (result.status === 'sampled') {
+    console.log('试音已保存，请在原会话审阅')
+  }
+  else if (result.status === 'check_required') {
+    console.log('请先核对项目状态与服务记录，不要重复操作')
   }
   else if (result.status === 'connected') {
     console.log('连接已保存到本机，项目授权需单独确认')

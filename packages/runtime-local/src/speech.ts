@@ -19,6 +19,35 @@ export interface SpeechSample {
   text: string
 }
 
+export interface SpeechExcerpt extends Omit<SpeechSample, 'text'> {
+  line: number
+  start?: number
+  length?: number
+}
+
+function excerpt(source: string, { line, start = 1, length }: SpeechExcerpt) {
+  if (![line, start, length ?? 1].every(n => Number.isSafeInteger(n) && n > 0))
+    throw new Error('行号、起始位置和长度必须是正整数')
+  // Count Unicode code points for user-facing positions, including emoji.
+  const row = source.split(/\r\n?|\n/, line)[line - 1]
+  if (!row)
+    throw new Error('指定行不存在或为空')
+  let text = ''
+  let index = 0
+  for (const char of row) {
+    if (++index < start)
+      continue
+    text += char
+    if (text.length > 300)
+      throw new Error('试音原文过长，请缩小选择范围')
+    if (index - start + 1 === length)
+      break
+  }
+  if (index < start || (length !== undefined && index - start + 1 !== length))
+    throw new Error('试音片段超出指定行')
+  return text
+}
+
 interface SpeechInput {
   text: string
   voice: string
@@ -108,8 +137,8 @@ export async function unsettledSpeech(ctx: Project, run: Run) {
   return receipt
 }
 
-async function planSpeech(ctx: Project, run: Run, workflow: Workflow, sample: SpeechSample, access: ToolAccess) {
-  const { alias, from, id, text } = sample
+async function planSpeech(ctx: Project, run: Run, workflow: Workflow, sample: SpeechSample | SpeechExcerpt, access: ToolAccess) {
+  const { alias, from, id } = sample
   const { manifest } = workflow
   const cap = manifest.requires?.capabilities?.[alias]
   const output = manifest.artifacts?.[id]
@@ -136,7 +165,11 @@ async function planSpeech(ctx: Project, run: Run, workflow: Workflow, sample: Sp
   const bytes = await readFile(file)
   if (createHash('sha256').update(bytes).digest('hex') !== source.digest)
     throw new Error('文稿快照已损坏')
-  if (!text.trim() || text.length > 300 || /[\r\n]/.test(text) || !bytes.toString('utf8').includes(text))
+  const script = bytes.toString('utf8')
+  const text = 'text' in sample
+    ? sample.text
+    : excerpt(script, sample)
+  if (!text.trim() || !text.isWellFormed() || text.length > 300 || /[\r\n]/.test(text) || !script.includes(text))
     throw new Error('请选择已审文稿中不超过 300 字符的单行原文')
   const input = {
     text,
@@ -169,7 +202,7 @@ async function planSpeech(ctx: Project, run: Run, workflow: Workflow, sample: Sp
   }
 }
 
-export async function previewSpeech(project: string, sample: SpeechSample, access: ToolAccess) {
+export async function previewSpeech(project: string, sample: SpeechSample | SpeechExcerpt, access: ToolAccess) {
   const ctx = await openProject(project)
   const run = await projectRun(ctx)
   if (await unsettledSpeech(ctx, run))

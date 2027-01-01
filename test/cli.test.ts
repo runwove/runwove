@@ -43,3 +43,10 @@ it('refuses credential arguments before starting a local provider page', () => {
   expect(result.stderr).toContain('请勿在命令行提供密钥')
   expect(result.stdout + result.stderr).not.toContain('test-placeholder')
 })
+
+it.each(['--no-open', '--allow=plan', '--config=text=raw'])('rejects noninteractive provider approval via %s', (extra) => {
+  const result = cli('provider', 'sample', 'speech.synthesize', 'voicePreview', '--from', 'script', '--line', '1', '--project', 'missing-directory', '--revision', '1', '--request', 'test-id', extra)
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('本机页面确认')
+  expect(result.stdout).toBe('')
+})
