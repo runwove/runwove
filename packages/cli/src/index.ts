@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util'
 const help = `Runwove · 本地工作流
 
   runwove [--port 端口]                启动本机 Web 工作台
+  runwove mcp [--project 目录]          启动本地 MCP 服务，可用 --source 指定待导入包
   runwove install <目录或 ZIP>          预览安装，确认后附加 --allow 计划ID
   runwove uninstall <名称@版本>         预览卸载，确认后附加 --allow 计划ID
   runwove list                          列出已安装工作流
@@ -107,6 +108,7 @@ async function main() {
       output: { type: 'string' },
       stage: { type: 'string' },
       project: { type: 'string' },
+      source: { type: 'string' },
       run: { type: 'string' },
       at: { type: 'string' },
       scope: { type: 'string' },
@@ -138,6 +140,15 @@ async function main() {
       : `Runwove · 本机工作台\n请在本机浏览器打开 ${url}\n链接仅供自己使用。按 Ctrl+C 停止服务。`)
     return
   }
+  if (command === 'mcp') {
+    if (positionals.length !== 1 || Object.keys(values).some(key => !['project', 'source'].includes(key)) || values.project === '' || values.source === '')
+      throw new Error('用法 runwove mcp [--project 项目目录] [--source 目录或 ZIP]')
+    const { serveLocal } = await import('@runwove/mcp')
+    await serveLocal({ project: values.project, source: values.source })
+    return
+  }
+  if (values.source !== undefined || values.port !== undefined)
+    throw new Error('--source 仅用于 mcp，--port 仅用于 Web')
   const local = await import('@runwove/runtime-local')
   const print = (result: unknown) => console.log(JSON.stringify(result, null, values.json ? 0 : 2))
   const project = values.project ?? '.'

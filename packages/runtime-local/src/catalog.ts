@@ -1,6 +1,6 @@
 import type { Project } from './project'
 import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { eq, or } from 'drizzle-orm'
 import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
@@ -65,7 +65,7 @@ export async function indexProject(path: string) {
   return rememberProject(ctx, (await readRun(ctx))?.workflow.digest)
 }
 
-export async function listProjects(filter: { name?: string, digest?: string } = {}) {
+export async function listProjects(filter: { name?: string, digest?: string, parent?: string } = {}) {
   const where = filter.digest
     ? eq(projects.digest, filter.digest)
     : filter.name
@@ -74,6 +74,8 @@ export async function listProjects(filter: { name?: string, digest?: string } = 
   const rows = await withCatalog(db => db.select().from(projects).where(where).orderBy(projects.title, projects.root).all())
   const matches = []
   for (const row of rows) {
+    if (filter.parent && dirname(row.root) !== filter.parent)
+      continue
     const project = await openProject(row.root).catch(() => undefined)
     const available = project?.projectId === row.projectId && project.root === row.root
     matches.push({ ...row, available })

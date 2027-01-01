@@ -18,10 +18,12 @@
     "lint:fix": "eslint --cache --fix",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "prepare": "simple-git-hooks",
-    "release": "bumpp -r"
+    "release": "bumpp -r",
+    "smoke:mcp": "esno scripts/smoke-mcp.ts"
   },
   "devDependencies": {
     "@antfu/eslint-config": "^11.0.0",
+    "@modelcontextprotocol/client": "^2.6.0",
     "@types/node": "^26.6.12",
     "bumpp": "^12.3.0",
     "eslint": "^10.17.0",

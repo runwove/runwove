@@ -213,3 +213,28 @@ it('refuses unsafe paths, mismatched IDs and corrupt snapshots before publishing
   await expect(showArtifact(root, 'script', revision, { output: 'copy.md' })).rejects.toThrow(/损坏/)
   await expect(readFile(join(root, 'copy.md'))).rejects.toThrow(/ENOENT/)
 })
+
+it('binds review receipts to the run and exact artifact even after pause and resume', async () => {
+  await writeFile(join(root, submit.path), '待审文本')
+  await act(submit)
+  const review = { id: 'script', revision: current.pending!.revision }
+  await act({ type: 'pause' })
+  await act({ type: 'resume' })
+  const request = {
+    ...current,
+    action: { type: 'approve' as const },
+    review,
+  }
+  await expect(updateRun(root, { ...request, runId: 'another' })).rejects.toThrow(/已更换/)
+  await expect(updateRun(root, {
+    ...request,
+    review: { ...review, revision: current.revision },
+  })).rejects.toThrow(/待审产物/)
+  const approved = await updateRun(root, request)
+  expect(approved.pending).toBeUndefined()
+  expect((await updateRun(root, request)).receipt).toEqual(approved.receipt)
+  await expect(updateRun(root, {
+    ...request,
+    review: { ...review, id: 'other' },
+  })).rejects.toThrow(/请求已处理/)
+})

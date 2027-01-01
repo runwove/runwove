@@ -30,6 +30,9 @@ export type Action =
   | { type: 'cancel' | 'pause' | 'resume' | 'finish' }
 
 export interface Request {
+  projectId?: string
+  runId?: string
+  review?: { id: string, revision: number }
   revision: number
   requestId: string
   action: Action
@@ -39,7 +42,7 @@ function ended(run: Run) {
   return run.status === 'cancelled' || run.status === 'completed'
 }
 
-function assignments(workflow: Workflow, options: Options) {
+export function assignments(workflow: Workflow, options: Options) {
   const stage = options.stage ?? workflow.stages.keys().next().value
   if (!stage || !workflow.stages.has(stage))
     throw new Error('请选择工作流定义中的阶段')
@@ -98,8 +101,12 @@ async function describe(ctx: Project, run: Run, workflow: Workflow, verify: bool
 }
 
 export async function startRun(project: string, workflow: Installation, options: Options = {}, access?: ToolAccess) {
+  return startVerifiedRun(project, workflow, await openInstalled(workflow), options, access)
+}
+
+// Only called with an immutable package verified by openInstalled in the same operation.
+export async function startVerifiedRun(project: string, workflow: Installation, loaded: Workflow, options: Options, access?: ToolAccess) {
   const ctx = await openProject(project)
-  const loaded = await openInstalled(workflow)
   const run = await mutate(ctx, async (previous) => {
     if (previous && !ended(previous))
       throw new Error('项目已有未结束的运行，请先恢复或取消')
@@ -296,8 +303,23 @@ export async function updateRun(project: string, request: Request, access?: Tool
   const run = await mutate(ctx, async (previous) => {
     if (!previous)
       throw new Error('项目尚未开始运行')
+    if ((request.projectId !== undefined && previous.projectId !== request.projectId)
+      || (request.runId !== undefined && previous.runId !== request.runId)) {
+      throw new Error('项目或运行已更换，请重新查询')
+    }
     const prior = previous.receipts.find(r => r.requestId === requestId)
-    const fingerprint = (digest?: string) => createHash('sha256').update(JSON.stringify([revision, action, digest])).digest('hex')
+    if (request.review && !prior) {
+      const { id, revision: target } = request.review
+      const match = previous.artifacts.find(item => item.id === id && item.revision === target)
+      if (match?.status !== 'pending')
+        throw new Error('待审产物与指定修订不匹配')
+    }
+    const fingerprint = (digest?: string) => {
+      const fields: unknown[] = [revision, action, digest]
+      if (request.review)
+        fields.push(request.review.id, request.review.revision)
+      return createHash('sha256').update(JSON.stringify(fields)).digest('hex')
+    }
     if (prior) {
       const digest = action.type === 'submit'
         ? await currentDigest(ctx, action.path)

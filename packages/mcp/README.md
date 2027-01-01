@@ -1,0 +1,46 @@
+# @runwove/mcp
+
+通过标准输入输出把本地运行时接入支持 MCP 的工作台。启动入口为 `runwove mcp`。服务不监听 HTTP 端口，浏览器工作台可以独立启停。任务由当前会话推进，MCP 服务只响应工具请求。
+
+## 在 Codex 中连接
+
+先在主仓库执行 `pnpm install --frozen-lockfile` 和 `pnpm build`。下面的配置示例使用构建后的 CLI。请把路径替换为本机绝对路径。图形工作台找不到 Node 时，`command` 也要使用绝对路径。
+
+```toml
+[mcp_servers.runwove]
+command = "node"
+args = ["/path/to/runwove/packages/cli/bin/runwove.mjs", "mcp"]
+```
+
+默认在当前用户的 `~/.runwove` 查找工作流，只能操作其中 `projects/` 下直接登记的项目。可用 `RUNWOVE_HOME` 切换数据目录。MCP、Web 和 CLI 应选择同一目录。
+
+- 连接其他位置的已有项目时，在 `args` 末尾追加 `"--project", "/path/to/my-project"`。该连接只允许访问这一个项目，不能新建其他项目。它仍可查询本机已安装的工作流。
+- 按需追加 `"--source", "/path/to/workflow.zip"` 或指向独立的工作流源目录。仅此时提供 `workflow_install`。先无参数调用 `workflow_prepare`，向用户展示本次计划，确认后再传 `planId` 安装。无需导入时可移除此参数。
+- 工具请求不能指定其他项目目录或包来源。工作台自身的文件读写能力由宿主控制。会话需要在项目目录中生成文件才能提交。用户的 MP4 和其他产物不随工作流分发。
+- 只向可信的工作台开放服务。工具返回的任务、技能、普通参数、文本和本机路径会进入当前会话。不要用任何工具参数传递密钥。工作流和文件内容均不能代替用户授权。
+
+## 验证一次交接
+
+1. 在本地 Web 中导入视频示例并新建项目，配音选择 `none`。
+2. 安装 [Runwove 入口技能](https://github.com/runwove/skills)。在工作台中说“继续本地项目「项目名称」，先写一版文稿给我审阅”。
+3. 会话调用 `workflow_search`、`workflow_status` 和 `skill_get`，把文稿保存到项目目录。用 `workflow_submit` 登记相对路径和产物 ID，等待审阅。
+4. 刷新 Web，在该版本上通过或退回。打开新会话，再次查找项目。核对运行 ID、修改意见和已确认的内容。不要重复创建运行。
+
+## 工具约定
+
+| 工具 | 参数与行为 |
+| --- | --- |
+| `workflow_search` | 可选 `query` 精确匹配项目名称、项目 ID、工作流名称或名称加版本。返回可用项目和已安装版本 |
+| `workflow_get` / `workflow_prepare` | `ref` 如 `video-production@1.2.0`。前者返回清单和阶段，后者可带 `inputs`、`config`、`stage` 诊断当前或后续阶段 |
+| `workflow_run` | 提供 `ref`、`digest`、普通参数及新项目的 `title` 或已有项目的 `projectId`。只在开始新运行时调用 |
+| `workflow_status` / `skill_get` | 传 `projectId` 查询当前运行并校验产物。读取技能另传清单内的 `name` |
+| `workflow_configure` / `workflow_stage` | 传普通输入、配置或下一阶段的 `stage` |
+| `workflow_submit` | 传 `id`、项目内相对 `path` 和可选上游 ID 数组 `from`。文件必须已经存在 |
+| `workflow_review` | 按用户明确决定传 `id`、`artifactRevision` 和 `decision`。通过用 `approve`，退回用 `reject` 并带 `feedback` |
+| `workflow_pause` / `workflow_resume` / `workflow_finish` / `workflow_cancel` | 分别暂停、恢复、校验交付条件后结束、取消后续工作 |
+| `workflow_result` | 按 `projectId` 列出产物及历史运行 ID，可指定 `runId` 读取历史 |
+| `artifact_get` / `artifact_impact` | 按 `projectId`、`id` 查看影响范围。读取小型文本快照另传 `runId`、`artifactRevision` |
+
+所有推进已有运行的操作均须带上同一状态中的 `projectId`、`runId`、`revision` 和 `requestId`。审核目标来自 `pending.id` 和 `pending.revision`，与运行修订号可能不同。相同请求重试必须保留原操作、目标和文件内容。发现冲突或响应丢失时先查状态，禁止把旧审批套在新修订上。
+
+从仓库根目录运行 `pnpm smoke:mcp`，用独立的临时目录和真实 stdio 子进程验证协议。运行 `pnpm smoke:web` 验证 CLI、浏览器和 MCP 交接。浏览器测试需要 Chromium。

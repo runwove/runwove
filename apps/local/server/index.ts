@@ -1,8 +1,8 @@
-import type { Action, Options } from '@runwove/runtime-local'
+import type { Action, Options, Request as RunRequest } from '@runwove/runtime-local'
 import { openAsBlob } from 'node:fs'
-import { lstat, mkdir, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { artifactSource, createProject, diagnose, findInstalled, listProjects, listWorkflows, localHome, openInstalled, startRun, status, updateRun } from '@runwove/runtime-local'
+import { artifactSource, createLocalRun, findInstalled, listProjects, listWorkflows, openInstalled, status, updateRun } from '@runwove/runtime-local'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { imports } from './imports'
@@ -24,26 +24,6 @@ function reviewAction(type: unknown, feedback: unknown): Action {
   if (type === 'approve' || type === 'pause' || type === 'resume')
     return { type }
   throw new Error('操作无效或退回意见为空')
-}
-
-async function startProject(title: string, ref: string, options: Options) {
-  if (typeof title !== 'string' || !/^[\p{L}\p{N} _，、-]{1,72}$/u.test(title) || !title.trim())
-    throw new Error('项目名称仅支持文字、数字、空格、中文逗号、顿号、下划线和短横线')
-  const pin = await findInstalled(ref)
-  const workflow = await openInstalled(pin)
-  await diagnose(workflow, options)
-  const folder = join(localHome(), 'projects')
-  await mkdir(folder, { recursive: true, mode: 0o700 })
-  if (!(await lstat(folder)).isDirectory())
-    throw new Error('项目根目录无效')
-  const path = join(folder, title.trim())
-  await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'EEXIST')
-      throw new Error('已有同名项目，请更换名称')
-    throw error
-  })
-  await createProject(path)
-  return startRun(path, pin, options)
 }
 
 export function createApp(root: string, token: string, host: () => string) {
@@ -95,13 +75,30 @@ export function createApp(root: string, token: string, host: () => string) {
   })
   app.post('/api/projects', async (c) => {
     const { title, ref, inputs, config } = await c.req.json<Options & { title: string, ref: string }>()
-    return c.json(await startProject(title, ref, { inputs, config }))
+    return c.json(await createLocalRun(title, await findInstalled(ref), { inputs, config }))
   })
   app.get('/api/projects/:id', async c => c.json(await status(await projectRoot(c.req.param('id')), true)))
   app.post('/api/projects/:id', async (c) => {
-    const { type, revision, requestId, feedback } = await c.req.json<{ type: unknown, revision: number, requestId: string, feedback?: unknown }>()
+    const { type, revision, requestId, feedback, runId, review } = await c.req.json<{
+      type: unknown
+      revision: number
+      requestId: string
+      feedback?: unknown
+      runId: string
+      review?: RunRequest['review']
+    }>()
     const action = reviewAction(type, feedback)
-    return c.json(await updateRun(await projectRoot(c.req.param('id')), { action, requestId, revision }))
+    const projectId = c.req.param('id')
+    if (!runId || ((type === 'approve' || type === 'reject') && !review))
+      throw new Error('缺少运行或审阅目标，请刷新页面')
+    return c.json(await updateRun(await projectRoot(projectId), {
+      projectId,
+      runId,
+      action,
+      review,
+      requestId,
+      revision,
+    }))
   })
   app.get('/api/projects/:id/:run/:item/:revision', async (c) => {
     const { id, run, item, revision } = c.req.param()

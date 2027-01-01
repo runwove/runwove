@@ -80,7 +80,18 @@ it('restricts reviews to the displayed revision and verifies artifact bytes', as
   const project = `/api/projects/${started.projectId}`
   const media = `${project}/${started.runId}/script/${pending.pending!.revision}`
   expect(await (await app.request(media, { headers })).text()).toBe('first')
-  const request = { requestId: pending.requestId, revision: pending.revision }
+  const request = {
+    runId: pending.runId,
+    requestId: pending.requestId,
+    revision: pending.revision,
+    review: { id: 'script', revision: pending.pending!.revision },
+  }
+  expect((await post(project, {
+    ...request,
+    type: 'approve',
+    review: { id: 'script', revision: 1 },
+  })).status).toBe(400)
+  expect((await status(root)).pending?.id).toBe('script')
   expect((await post(project, { ...request, type: 'cancel' })).status).toBe(400)
   await updateRun(root, {
     ...pending,

@@ -104,9 +104,15 @@ function refresh(initial = false) {
 
 function change(type: 'approve' | 'reject' | 'resume' | 'pause') {
   work(async () => {
-    const { requestId, revision, projectId } = run.value!
+    const { requestId, revision, projectId, runId } = run.value!
+    const item = selected.value
+    const review = item && (type === 'approve' || type === 'reject')
+      ? { id: item.id, revision: item.revision }
+      : undefined
     const body = JSON.stringify({
       type,
+      review,
+      runId,
       requestId,
       revision,
       feedback: feedback.value,

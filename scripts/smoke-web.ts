@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
 import { chromium } from 'playwright-core'
+import { connect, cursor } from './mcp-client'
 
 const root = await mkdtemp(join(tmpdir(), 'runwove-web-'))
 const bin = resolve('packages/cli/bin/runwove.mjs')
@@ -70,7 +71,23 @@ try {
     await page.getByText('已退回', { exact: false }).waitFor()
     state = cli('status')
     assert.equal(state.feedback, '缩短开头')
-    await submit('第二稿')
+    const { client, call } = await connect(root)
+    try {
+      const { projectId } = state
+      const current = await call('workflow_status', { projectId })
+      assert.equal(current.feedback, '缩短开头')
+      await writeFile(join(project, 'script.md'), '第二稿')
+      await call('workflow_submit', {
+        ...cursor(current),
+        id: 'script',
+        path: 'script.md',
+      })
+      await button('刷新').click()
+      await page.getByText('第二稿', { exact: true }).waitFor()
+    }
+    finally {
+      await client.close()
+    }
     await button('确认通过').click()
     await page.getByText('已通过', { exact: false }).waitFor()
     assert.equal(cli('status').artifacts.at(-1).status, 'approved')
@@ -84,7 +101,7 @@ try {
     await page.getByText('第二稿').waitFor()
     assert.ok(await page.evaluate<boolean>('document.documentElement.scrollWidth <= window.innerWidth'))
     assert.deepEqual(errors, [])
-    console.log('Web smoke passed: import, project, review, CLI handoff and resume.')
+    console.log('Web smoke passed: import, project, review, CLI and MCP handoff, resume.')
   }
   finally {
     await browser.close()

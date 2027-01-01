@@ -20,6 +20,12 @@ pnpm dev
 
 首次使用前运行 `pnpm build`，修改界面后重新构建。开发时可运行 `pnpm smoke:web` 通过独立临时项目验证浏览器与 CLI 的协作。需要 Chromium，可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定可执行文件。
 
+### 连接本地 MCP
+
+使用 `node packages/cli/bin/runwove.mjs mcp` 启动 stdio 服务。支持按名称找回项目、预检已安装的工作流、领取任务、提交和审阅产物、查阅历史。浏览器和 CLI 读写同一份项目状态。默认仅访问本机数据目录下的已登记项目，外部项目用 `--project` 单独指定。详见 [Codex 配置、访问范围和工具参数](packages/mcp/README.md)。
+
+构建后运行 `pnpm smoke:mcp` 可在独立临时项目中验证导入、返工、重试、跨进程接力和访问范围。
+
 ### 校验和诊断
 
 ```sh
