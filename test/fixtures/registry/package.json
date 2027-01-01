@@ -1,0 +1,10 @@
+{
+  "name": "example-dependencies",
+  "private": true,
+  "scripts": {
+    "prepare": "exit 1"
+  },
+  "dependencies": {
+    "is-odd": "3.0.1"
+  }
+}

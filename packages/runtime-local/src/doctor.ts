@@ -67,7 +67,8 @@ export function resolveValues(fields: Record<string, Field> = {}, values: Record
   return resolved
 }
 
-export async function diagnose({ manifest: m, stages, root }: Workflow, options: Options = {}, context?: { run: ToolScope, access?: ToolAccess }) {
+export async function diagnose(workflow: Workflow, options: Options = {}, context?: { run: ToolScope, access?: ToolAccess }) {
+  const { manifest: m, stages } = workflow
   const stage = options.stage ?? stages.keys().next().value
   if (!stage || !stages.has(stage))
     throw new Error(`未知阶段 ${stage}`)
@@ -110,17 +111,26 @@ export async function diagnose({ manifest: m, stages, root }: Workflow, options:
       report(`environment.tools.${tool.name}`, '未在 PATH 找到工具', tool.stage, tool.required === false)
   }
   const packages = m.dependencies?.packages
-  if (env?.packageManager) {
+  if (env?.packageManager && !packages) {
     const version = process.env.npm_config_user_agent?.match(/^pnpm\/([^ ]+)/)?.[1]
     if (!await installed('pnpm'))
-      report('environment.packageManager', `未在 PATH 找到 ${env.packageManager}`, packages?.stage)
+      report('environment.packageManager', `未在 PATH 找到 ${env.packageManager}`)
     else if (!version || `pnpm@${version}` !== env.packageManager)
-      report('environment.packageManager', `需要 ${env.packageManager}，当前启动器版本${version ?? '未知'}`, packages?.stage)
+      report('environment.packageManager', `需要 ${env.packageManager}，当前启动器版本${version ?? '未知'}`)
   }
+  let environment
   if (packages) {
-    const { checkLock } = await import('./lock')
-    const issue = await checkLock(root, packages, env?.packageManager)
-    report('dependencies.packages', issue ?? '已核对直接依赖声明，尚不支持准备第三方依赖环境', packages.stage)
+    const { checkEnvironment } = await import('./environment')
+    try {
+      environment = await checkEnvironment(workflow)
+      if (!environment)
+        report('dependencies.packages', '依赖环境缺失或已变化，请为已安装版本预览 prepare 计划', packages.stage)
+    }
+    catch (error) {
+      report('dependencies.packages', error instanceof Error
+        ? error.message
+        : '无法检查依赖环境', packages.stage)
+    }
   }
   const candidates: Record<string, ToolPin[]> = Object.create(null)
   const bindings: Record<string, string> = Object.create(null)
@@ -142,6 +152,7 @@ export async function diagnose({ manifest: m, stages, root }: Workflow, options:
     stage,
     ready: !findings.some(item => item.severity === 'blocking'),
     findings,
+    environment,
     bindings,
     candidates,
   }

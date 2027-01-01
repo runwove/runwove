@@ -9,6 +9,7 @@ const help = `Runwove · 本地工作流
   runwove dev [目录] [--once]          打开调试工作台，或检查一次后退出
   runwove mcp [--project 目录]          启动本地 MCP 服务，可用 --source 指定待导入包
   runwove install <目录或 ZIP>          预览安装，确认后附加 --allow 计划ID
+  runwove prepare <名称@版本>           预览依赖环境，确认后附加 --allow 计划ID
   runwove uninstall <名称@版本>         预览卸载，确认后附加 --allow 计划ID
   runwove list                          列出已安装工作流
   runwove pack <目录> --output <文件>   打包工作流 ZIP
@@ -248,6 +249,8 @@ async function main() {
     return print(await local.indexProject(positionals[2]!))
   if (command === 'project' && source === 'list' && positionals.length <= 3)
     return print(await local.listProjects(positionals[2]))
+  if (command === 'prepare' && positionals.length === 2)
+    return print(await local.prepareEnvironment(source.replace(/^local:/, ''), values.allow))
   if (command === 'uninstall' && positionals.length === 2)
     return print(await local.uninstallWorkflow(source.replace(/^local:/, ''), values.allow))
   if (command === 'run' && positionals.length === 2) {

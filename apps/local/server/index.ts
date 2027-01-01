@@ -3,7 +3,7 @@ import type { Development } from './development'
 import { openAsBlob } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { artifactSource, createLocalRun, findInstalled, listProjects, listWorkflows, openInstalled, status, updateRun } from '@runwove/runtime-local'
+import { artifactSource, createLocalRun, findInstalled, listProjects, listWorkflows, openInstalled, prepareEnvironment, status, updateRun } from '@runwove/runtime-local'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { registerDeveloper } from './development'
@@ -82,6 +82,8 @@ export function createApp(root: string, token: string, host: () => string, devel
     const workflow = await openInstalled(await findInstalled(c.req.param('ref')))
     return c.json(workflow.manifest)
   })
+  app.get('/api/environments/:ref', async c => c.json(await prepareEnvironment(c.req.param('ref'))))
+  app.post('/api/environments/:ref/:plan', async c => c.json(await prepareEnvironment(c.req.param('ref'), c.req.param('plan'))))
   app.post('/api/projects', async (c) => {
     const { title, ref, inputs, config } = await c.req.json<Options & { title: string, ref: string }>()
     return c.json(await createLocalRun(title, await findInstalled(ref), { inputs, config }))

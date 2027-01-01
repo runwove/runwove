@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
-import { artifactImpact, createLocalRun, diagnose, findInstalled, installWorkflow, listArtifacts, listRuns, listWorkflows, openInstalled, prepareWorkflow, projectScope, readSkill, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
+import { artifactImpact, createLocalRun, diagnose, findInstalled, installWorkflow, listArtifacts, listRuns, listWorkflows, openInstalled, prepareEnvironment, prepareWorkflow, projectScope, readSkill, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
 import { z } from 'zod'
 
 const id = z.string().regex(/^[a-z][\w-]{0,79}$/i)
@@ -43,13 +43,13 @@ export async function createLocalServer(options: LocalOptions = {}) {
     name: string,
     description: string,
     shape: S,
-    mode: 'read' | 'write' | 'cancel',
+    mode: 'read' | 'write' | 'cancel' | 'network',
     execute: (args: z.output<z.ZodObject<S>>) => Promise<Record<string, unknown>>,
   ) {
     server.registerTool(name, {
       description,
       inputSchema: z.strictObject(shape),
-      annotations: { readOnlyHint: mode === 'read', destructiveHint: mode === 'cancel', openWorldHint: false },
+      annotations: { readOnlyHint: mode === 'read', destructiveHint: mode === 'cancel', openWorldHint: mode === 'network' },
     }, async (args) => {
       try {
         const result = await execute(args)
@@ -138,6 +138,12 @@ export async function createLocalServer(options: LocalOptions = {}) {
       planId: digest,
     }, 'write', async ({ planId }) => installWorkflow(source, planId))
   }
+
+  tool('environment_plan', '预览已安装工作流的本机依赖环境。只读，不联网。', { ref }, 'read', async ({ ref }) => prepareEnvironment(ref))
+  tool('environment_prepare', '仅在用户确认 environment_plan 的包列表、网络来源和写入位置后执行。禁用安装脚本。', {
+    ref,
+    planId: digest,
+  }, 'network', async ({ ref, planId }) => prepareEnvironment(ref, planId))
 
   tool('workflow_run', '仅启动新运行。新建项目传 title，已有项目传 projectId。使用 workflow_get 返回的 digest。继续旧任务请查状态。', {
     ref,

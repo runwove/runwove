@@ -35,6 +35,7 @@ args = [
 | --- | --- |
 | `workflow_search` | 可选 `query` 精确匹配项目名称、项目 ID、工作流名称或名称加版本。返回可用项目和已安装版本 |
 | `workflow_get` / `workflow_prepare` | `ref` 如 `video-production@1.2.0`。前者返回清单和阶段，后者可带 `inputs`、`config`、`stage` 诊断当前或后续阶段 |
+| `environment_plan` / `environment_prepare` | 已安装版本用 `ref` 预览。已就绪可直接复用，否则展示包列表、pnpm、网络与目录。用户单独确认后传同一 `ref` 和 `planId` 联网准备。不会自动执行包内脚本 |
 | `workflow_run` | 提供 `ref`、`digest`、普通参数及新项目的 `title` 或已有项目的 `projectId`。只在开始新运行时调用 |
 | `workflow_status` / `skill_get` | 传 `projectId` 查询当前运行并校验产物。读取技能另传清单内的 `name` |
 | `workflow_configure` / `workflow_stage` | 传普通输入、配置或下一阶段的 `stage` |

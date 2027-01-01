@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Artifact, Library, Manifest, Plan, Project, Run } from './client'
+import type { Artifact, Environment, Library, Manifest, Plan, Project, Run } from './client'
 import { ArrowRight, Braces, Check, ChevronRight, CircleCheck, CircleDashed, Clock3, FileText, Film, Folder, FolderOpen, Layers, Monitor, PackageOpen, Pause, Play, Plus, RefreshCw, Undo2, Upload, X } from '@lucide/vue'
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { computed, defineAsyncComponent, onMounted, ref, shallowRef } from 'vue'
@@ -14,7 +14,8 @@ const run = shallowRef<Run>()
 const project = ref<Project>()
 const selected = ref<Artifact>()
 const screen = ref<'projects' | 'workflows' | 'dev'>('projects')
-const modal = ref<'review' | 'install' | 'setup'>()
+const modal = ref<'review' | 'install' | 'setup' | 'environment'>()
+const dependencies = shallowRef<Extract<Environment, { ready: false }>>()
 const plan = shallowRef<Plan>()
 const source = ref('')
 const manifest = shallowRef<Manifest>()
@@ -157,6 +158,27 @@ async function setup(ref: string) {
   modal.value = 'setup'
 }
 
+function prepare(planId?: string) {
+  work(async () => {
+    const current = project.value!
+    const { name, version, digest } = run.value!.workflow
+    const path = `environments/${encodeURIComponent(`${name}@${version}`)}`
+    const result = planId
+      ? await api<Environment>(`${path}/${planId}`, { method: 'POST' })
+      : await api<Environment>(path)
+    if (result.ready) {
+      modal.value = undefined
+      await open(current)
+    }
+    else {
+      if (result.workflow.digest !== digest)
+        throw new Error('版本内容与项目不符，请先恢复原包')
+      dependencies.value = result
+      modal.value = 'environment'
+    }
+  })
+}
+
 function install() {
   work(async () => {
     const { planId, workflow } = plan.value!
@@ -253,6 +275,12 @@ onMounted(() => refresh(true))
           <p v-for="issue in run.findings.filter(f => f.severity === 'blocking')" :key="issue.field" role="alert">
             {{ issue.field }} · {{ issue.message }}
           </p>
+          <div v-if="run.environment" class="meta">
+            依赖已就绪 · pnpm {{ run.environment.version }}
+          </div>
+          <button v-else-if="run.status.startsWith('waiting') && run.findings.some(f => f.field === 'dependencies.packages')" :disabled="busy" @click="prepare()">
+            <PackageOpen />查看依赖计划
+          </button>
           <details v-if="library.development" class="debug-state">
             <summary>调试记录 · 修订 {{ run.revision }} · {{ run.stageId }}</summary>
             <pre>{{ JSON.stringify({ inputs: run.inputs, config: run.config, task: run.task, findings: run.findings, artifacts: run.artifacts }, null, 2) }}</pre>
@@ -335,7 +363,28 @@ onMounted(() => refresh(true))
           <DialogClose class="close" aria-label="关闭" :disabled="busy">
             <X />
           </DialogClose>
-          <template v-if="modal === 'review'">
+          <template v-if="modal === 'environment' && dependencies">
+            <DialogTitle>准备本机依赖</DialogTitle>
+            <DialogDescription>{{ dependencies.workflow.name }}@{{ dependencies.workflow.version }} · {{ dependencies.stage ? (stageNames[dependencies.stage] ?? dependencies.stage) : '工作流' }}需要以下依赖</DialogDescription>
+            <strong>从 {{ dependencies.registry }} 下载 {{ dependencies.modules.length }} 个包</strong>
+            <ul class="max-h-42 overflow-auto break-all">
+              <li v-for="name in dependencies.modules" :key="name">
+                {{ name }}
+              </li>
+            </ul>
+            <p>{{ dependencies.previous ? '在新目录重建，保留原环境。' : '依赖保存在 Runwove 本机目录。' }}禁用安装脚本，不发送项目文件。</p>
+            <details class="break-all">
+              <summary class="cursor-pointer">
+                {{ dependencies.manager }} · 查看程序和保存路径
+              </summary>
+              <p>{{ dependencies.binary }}</p>
+              <p>{{ dependencies.destination }}</p>
+            </details>
+            <button class="primary" :disabled="busy" @click="prepare(dependencies.planId)">
+              <PackageOpen />{{ busy ? '正在准备…' : '确认联网准备' }}
+            </button>
+          </template>
+          <template v-else-if="modal === 'review'">
             <DialogTitle>退回修改</DialogTitle>
             <DialogDescription>{{ selected?.path }} · 修订 {{ selected?.revision }}</DialogDescription>
             <textarea v-model="feedback" rows="4" placeholder="写下需要调整的内容" />

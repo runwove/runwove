@@ -11,6 +11,7 @@
     "build": "pnpm -r run build",
     "dev": "esno packages/cli/src/index.ts",
     "smoke:video": "esno scripts/smoke-video.ts",
+    "smoke:environment": "esno scripts/smoke-environment.ts",
     "smoke:web": "esno scripts/smoke-web.ts",
     "typecheck": "tsc --noEmit && pnpm --filter runwove-local typecheck",
     "test": "vitest run",

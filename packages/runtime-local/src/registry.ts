@@ -61,7 +61,10 @@ export async function openInstalled(pin: Installation) {
   const workflow = await loadWorkflow(root)
   if ((await snapshot(workflow)).digest !== pin.digest)
     throw new Error('本地包已改变，请恢复原版本')
-  return workflow
+  return {
+    ...workflow,
+    installation: { name: pin.name, version: pin.version, digest: pin.digest },
+  }
 }
 
 export async function findInstalled(id: string) {

@@ -76,6 +76,7 @@ async function describe(ctx: Project, run: Run, workflow: Workflow, verify: bool
     inputs: run.inputs,
     config: run.config,
     findings: report.findings,
+    environment: report.environment,
     bindings: report.bindings,
     toolPins: run.toolPins ?? {},
     candidates: report.candidates,

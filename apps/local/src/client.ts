@@ -1,4 +1,4 @@
-import type { Installation, listProjects, openInstalled, prepareWorkflow, status } from '@runwove/runtime-local'
+import type { Installation, listProjects, openInstalled, prepareEnvironment, prepareWorkflow, status } from '@runwove/runtime-local'
 
 export type Project = Awaited<ReturnType<typeof listProjects>>[number]
 export interface Library {
@@ -8,6 +8,7 @@ export interface Library {
 }
 export type Run = Awaited<ReturnType<typeof status>>
 export type Artifact = Run['artifacts'][number]
+export type Environment = Awaited<ReturnType<typeof prepareEnvironment>>
 export type Plan = Awaited<ReturnType<typeof prepareWorkflow>>
 export type Manifest = Awaited<ReturnType<typeof openInstalled>>['manifest']
 

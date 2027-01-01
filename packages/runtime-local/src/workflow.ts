@@ -1,9 +1,11 @@
 import type { HostManifest } from '@runwove/schema'
+import type { Installation } from './registry'
 import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { maxManifestBytes, parseManifest } from '@runwove/schema'
 
 export interface Workflow {
+  installation?: Installation
   root: string
   manifest: HostManifest
   stages: Map<string, string>

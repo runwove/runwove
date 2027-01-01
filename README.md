@@ -58,8 +58,6 @@ pnpm dev doctor examples/video-production --input topic="Flash Share" --stage na
 
 `validate` 检查 v1 Host 清单、阶段和本地引用。`doctor` 按当前阶段区分阻塞项与稍后需要的配置。只做静态检查，不执行包中脚本或发起付费请求。示例默认启用语音合成，尚未接入的能力会在对应阶段报告缺口。普通字段可重复传入 `--input key=value` 和 `--config key=value`，不要传入密钥。
 
-声明第三方依赖时，可在 `dependencies.packages` 指定 `manifest`、`lockfile` 和可选的 `stage`。预检核对 pnpm v9 格式锁文件中根项目的直接依赖声明，兼容独立的包管理器锁文档。`environment.packageManager` 支持 `pnpm@精确版本`。仅查看 PATH 和启动器报告的版本，无法确认时会提示。暂未提供隔离安装，依赖这些包的阶段仍会阻塞。
-
 运行时的 `resolveCapability` 按能力 ID、契约版本、指定工具和模型实际支持的全部特性筛选候选。外部工具需由宿主提供已选实现和当前工作流的授权检查。原绑定改变时不会自动换用其他服务。当前 CLI 内置 ZIP 工具，配音匹配仅用模拟数据验证，未接入真实服务。
 
 使用 `--json` 可供工作台解析。退出码 0 表示通过，1 表示命令或数据错误，2 表示当前阶段仍有阻塞项。运行 `pnpm check` 检查类型、代码风格和测试，`pnpm build` 构建后可用 `node packages/cli/bin/runwove.mjs --help` 查看命令。
@@ -73,6 +71,20 @@ pnpm dev doctor examples/video-production --input topic="Flash Share" --stage na
 1. `previewSpeech(project, sample, access)` 核对当前阶段、已审文稿原文、音色、语速和工具绑定。每次选一行中的一段，最多 300 个 UTF-16 代码单元。适配器的 `quote` 必须在本地估算，禁止外发。展示原文、接收方、币种和上限。金额用百万分之一货币单位表示。
 2. 获得用户本次授权后，通过 `updateRun` 提交 `{ type: 'speech', ...sample, allow: plan.planId }`。适配器须遵守指定的接收方和费用上限，并用请求 ID 防止重复调用。返回的 WAV 及按需提供的词级时间戳通过基本检查后，音频进入待审状态。
 3. 用 `speechReceipt(project, requestId)` 核对结果。连接中断、结果不兼容或项目提交未完成时，`status` 返回 `unresolved`，暂停派发。人工核对服务记录、费用和文件，用户决定继续后提交 `{ type: 'acknowledge-speech', planId }`。这只解除等待，不会重发或批准试音。再次试音需要新计划和单独授权。
+
+## 准备本机 npm 依赖
+
+工作流作者在 `dependencies.packages` 声明 `manifest`、`lockfile` 和可选的 `stage`。参见[两阶段测试工作流](test/fixtures/registry/runwove.yaml)。有阶段限制时，前面的工作可以先做。导入工作流、运行诊断和预览计划都不会下载这些依赖。
+
+1. 导入工作流后，在本机项目中选择「查看依赖计划」。也可用 `pnpm dev prepare local:test-dependencies@1.0.0 --json`。已就绪时直接返回本机环境。
+2. 核对工作流版本、包名与精确版本、pnpm 路径、保存位置及网络来源。确认后点击「确认联网准备」，或在同一命令后追加 `--allow <planId>`。计划改变时重新核对。
+3. 用 `pnpm dev doctor local:test-dependencies@1.0.0 --stage render --json` 或项目的 `status` 核对结果。已就绪的 `environment.root` 是独立的 Node 项目目录，含 `node_modules`。宿主可从该目录解析模块。准备成功只说明依赖已安装，运行第三方代码的权限和隔离条件仍须单独核对。
+
+当前要求 PATH 上有可信的 pnpm 12 可执行文件。指定 `environment.packageManager` 时使用 `pnpm@12.x.y` 的精确版本，须与包清单、锁文件和实际 pnpm 一致。支持单项目 pnpm v9 锁格式、带 SHA-512 的公共 npm 普通依赖和开发依赖，最多 512 个锁定包。不支持 workspace、peer、可选依赖、自定义下载地址、补丁和依赖构建脚本。
+
+Local 仅向临时项目写入筛选后的清单和锁数据，使用独立的 HOME、存储目录和冻结锁安装，禁用生命周期脚本和 pnpmfile。联网源为 `https://registry.npmjs.org/`。准备后校验文件、目录与内部链接，最多 30,000 项、512 MiB。通过后才切换本机环境。缓存可离线复用，校验异常后重新确认并在新目录重建，旧目录保留。环境目录和用户产物不参与工作流打包。
+
+`pnpm smoke:environment` 在临时目录实测浏览器确认、CLI 离线复用和 MCP 修复，需要 Chromium、pnpm 12 和公共 npm 网络访问。常规 `pnpm check` 使用离线测试替身。
 
 ## 打包与安装
 

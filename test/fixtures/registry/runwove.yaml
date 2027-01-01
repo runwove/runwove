@@ -1,0 +1,8 @@
+schemaVersion: 1
+kind: workflow
+name: test-dependencies
+version: 1.0.0
+runtime: {mode: host}
+entry: WORKFLOW.md
+dependencies:
+  packages: {manifest: package.json, lockfile: pnpm-lock.yaml, stage: render}
