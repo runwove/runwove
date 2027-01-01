@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { setupSkill } from '../packages/cli/src/setup'
+import { setupSkill, skillPaths } from '../packages/cli/src/setup'
 
 let root: string
 let target: string
@@ -42,22 +42,41 @@ it('rejects linked install roots', async () => {
   expect(network).not.toHaveBeenCalled()
 })
 
-it('only accepts pinned Markdown and leaves no discoverable partial skill', async () => {
-  network.mockImplementation(async () => new Response('unverified'))
+it('installs exactly the bundled skill offline and repeats without fetching', async () => {
+  const source = join(root, 'skill')
+  await cp('packages/cli/skill', source, { recursive: true })
+  await writeFile(join(source, 'extra.mjs'), 'untrusted')
+  const installed = await setupSkill(root)
+  expect(installed).toMatchObject({
+    status: 'installed',
+    directory: target,
+    cli: join(root, 'bin/runwove.mjs'),
+  })
+  expect(installed.revision).toMatch(/^[0-9a-f]{40}$/)
+  expect((await readdir(target)).sort()).toEqual(['SKILL.md', 'references', 'scripts'])
+  expect(await readdir(join(target, 'scripts'))).toEqual(['runwove.mjs'])
+  for (const name of skillPaths)
+    expect(await readFile(join(target, name), 'utf8')).toBe((await readFile(join(source, name), 'utf8')).replaceAll('\r\n', '\n'))
+  expect(await setupSkill(root)).toEqual({ ...installed, status: 'ready' })
+  expect(network).not.toHaveBeenCalled()
+})
+
+it.each(skillPaths)('rejects a modified bundled %s without a partial skill or network fallback', async (name) => {
+  const source = join(root, 'skill')
+  await cp('packages/cli/skill', source, { recursive: true })
+  await writeFile(join(source, name), 'unverified')
   await expect(setupSkill(root)).rejects.toThrow('校验失败')
-  expect(network).toHaveBeenCalledTimes(3)
-  for (const [url, init] of network.mock.calls) {
-    expect(url).toMatch(/^https:\/\/api\.github\.com\/repos\/runwove\/skills\/contents\/skills\/runwove\/.+\.md\?ref=[a-f0-9]{40}$/)
-    expect(init.redirect).toBe('error')
-  }
+  expect(network).not.toHaveBeenCalled()
   expect(await readdir(join(root, '.agents', 'skills'))).toEqual([])
   expect(await readdir(join(root, '.agents'))).toEqual(['skills'])
 })
 
-it('offers an offline source when GitHub is unreachable without publishing partial files', async () => {
-  network.mockRejectedValue(new Error('network unavailable'))
-  await expect(setupSkill(root)).rejects.toThrow('--source')
-  expect(await readdir(join(root, '.agents', 'skills'))).toEqual([])
+it('requires a valid local directory and accepts a matching explicit source', async () => {
+  await expect(setupSkill(root)).rejects.toThrow('本地技能目录')
+  await symlink(join(root, 'other'), join(root, 'skill'), 'junction')
+  await expect(setupSkill(root)).rejects.toThrow('符号链接')
+  expect((await setupSkill(root, 'packages/cli/skill')).status).toBe('installed')
+  expect(network).not.toHaveBeenCalled()
 })
 
 it('does not load unverified instructions or scripts from a local source', async () => {

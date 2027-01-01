@@ -6,7 +6,7 @@ import { parseArgs } from 'node:util'
 const help = `Runwove · 本地工作流
 
   runwove [--port 端口]                打开本机设置与辅助工具
-  runwove setup [--source 技能目录]    为当前用户安装 Runwove Skill，默认从 GitHub 获取固定版本
+  runwove setup [--source 技能目录]    为当前用户离线安装 CLI 自带的 Runwove Skill
   runwove view <ID> [--no-open]       临时打开当前阶段的交互界面
   runwove import [工程] [--output 新目录]  预览工作流草稿，确认后附加 --allow 计划ID
   runwove init [目录] [--name 名称]     创建 Host 工作流模板

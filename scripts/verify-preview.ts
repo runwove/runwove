@@ -31,7 +31,7 @@ export async function verifyPreview(directory: string) {
       '--ignore-scripts',
     ], { cwd, env })
     await execute(pnpm, ['run', 'setup:skill'], { cwd, env })
-    assert.equal((await cli('setup', '--source', join(cwd, 'skill'))).status, 'ready')
+    assert.equal((await cli('setup')).status, 'ready')
     assert.deepEqual(await cli('list'), [])
     const source = 'builtin:video-production'
     const preview = await cli('install', source)

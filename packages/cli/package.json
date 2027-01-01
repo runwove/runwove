@@ -23,6 +23,7 @@
   "files": [
     "bin",
     "dist",
+    "skill",
     "web"
   ],
   "engines": {

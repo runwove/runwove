@@ -9,7 +9,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm run setup:skill
 ```
 
-第二条命令在本机校验 `skill/` 下的三份官方文档，并在 `~/.agents/skills/runwove` 安装技能和指向此目录的启动脚本。这一步无需联网，不改 MCP 配置，不自动安装工作流。只使用 CLI 时可跳过它。安装后请保留解压目录。
+第二条命令在本机校验 CLI 包内的三份官方技能文档，并在 `~/.agents/skills/runwove` 安装技能和指向此目录的启动脚本。这一步无需联网，不改 MCP 配置，不自动安装工作流。只使用 CLI 时可跳过它。安装后请保留解压目录。
 
 在支持该技能目录的工作台新开会话，选择 Runwove。可以先试试这句。
 
@@ -25,6 +25,6 @@ pnpm run setup:skill
 
 支持界面的工作流会在当前阶段的 `status --json` 中列出 `views`。工作台按需调用 `view <ID> --project <项目目录> --json`。临时页面提交或取消后，工作台重新读取项目状态。
 
-工作流作者可在会话中指定已有工程，请 Runwove 先预览封装草稿。CLI 对应 `pnpm exec runwove import <原工程> --output <工程外新目录> --name <工作流名>`。确认计划后保存，补齐阶段和专业技能再试跑。安装已经打包的 ZIP 使用 `install`。
+工作流作者可在会话中指定已有工程，请 Runwove 先预览封装草稿。CLI 对应 `pnpm exec runwove import <原工程> --output <工程外新目录> --name <工作流名>`。确认计划后保存，补齐阶段和专业技能后试跑。分享前用 `pnpm exec runwove pack <源目录> --check` 核对入包文件和内容摘要。安装已经打包的 ZIP 使用 `install`。
 
 [更多用法](https://github.com/runwove/runwove#readme)

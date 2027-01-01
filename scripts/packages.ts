@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import process from 'node:process'
 import { promisify } from 'node:util'
-import { copySkill } from '../packages/cli/src/setup'
+import { skillFiles, skillPaths } from '../packages/cli/src/setup'
 
 export const execute = promisify(execFile)
 export const pnpm = process.env.npm_execpath ?? 'pnpm'
@@ -71,14 +71,20 @@ function checkPackage(pack: Packed, name: string, version: string) {
   assert.equal(m.license, 'MIT')
   assert.ok(files.has('LICENSE'), `Missing LICENSE in ${name}`)
   const cli = name === 'runwove'
+  const skill = skillPaths.map(path => `skill/${path}`)
   for (const path of files) {
     const shared = /^(?:package\.json|README\.md|LICENSE|dist\/(?:_chunks\/)?[\w-]+(?:\.d\.mts|\.mjs))$/
     const client = /^(?:bin\/runwove\.mjs|web\/(?:index\.html|example\.zip|assets\/[\w-]+\.(?:css|js)))$/
-    assert.ok(shared.test(path) || (cli && client.test(path)), `Unexpected file in ${name}: ${path}`)
+    assert.ok(shared.test(path) || (cli && (client.test(path) || skill.includes(path))), `Unexpected file in ${name}: ${path}`)
   }
   if (cli) {
     assert.equal(m.bin?.runwove, './bin/runwove.mjs')
-    for (const path of ['bin/runwove.mjs', 'web/index.html', 'web/example.zip'])
+    for (const path of [
+      'bin/runwove.mjs',
+      'web/index.html',
+      'web/example.zip',
+      ...skill,
+    ])
       assert.ok(files.has(path), `Missing CLI file ${path}`)
   }
   else {
@@ -105,6 +111,7 @@ export async function packPublic(destination: string, tag?: string) {
   ])
   const projects: Project[] = JSON.parse(stdout)
   const version = checkWorkspace(projects, tag)
+  await skillFiles('packages/cli/skill')
   const result: Packed[] = []
   for (const [name, folder] of packages) {
     const { stdout } = await execute(pnpm, [
@@ -130,10 +137,11 @@ export async function writePreview(destination: string) {
   const packs = await packPublic(destination, process.env.RUNWOVE_RELEASE_TAG)
   const files = Object.fromEntries(packs.map(p => [p.manifest.name, `file:./${p.filename}`]))
   const { runwove, ...overrides } = files
-  await copySkill(join(destination, 'skill'), process.env.RUNWOVE_SKILL_SOURCE)
+  if (process.env.RUNWOVE_SKILL_SOURCE)
+    await skillFiles(process.env.RUNWOVE_SKILL_SOURCE)
   const config = {
     name: 'runwove-preview',
-    scripts: { 'setup:skill': 'runwove setup --source ./skill' },
+    scripts: { 'setup:skill': 'runwove setup' },
     private: true,
     dependencies: { runwove },
   }

@@ -3,14 +3,11 @@ import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import lock from './skill-lock.json' with { type: 'json' }
 
-// Only accept the official Markdown files for this CLI revision, including offline installs.
-const revision = 'eed3ea5cb4911ebcff6a74d349ea689319705ded'
-const files = {
-  'SKILL.md': 'a5ad5af1ac5e261d9dd3c3c2f6a4cad25c38237d22755a5eac1560d57ee7af5b',
-  'references/local-cli.md': 'e86894b39158bdbfab4e7cd512cd52163c832471a1179123ab1a335f5d14c69c',
-  'references/local-mcp.md': 'e97900ba0e909fc49d9f56328fb6419d7a8c55ed657dae8ed85460ce18bc30df',
-}
+// The pinned snapshot is shipped with the CLI. Setup never downloads host instructions.
+const { revision, files } = lock
+export const skillPaths = ['SKILL.md', 'references/local-cli.md', 'references/local-mcp.md'] as const
 const limit = 65536
 
 async function inspect(path: string) {
@@ -30,44 +27,18 @@ async function read(path: string) {
   return readFile(path, 'utf8')
 }
 
-async function download(name: string) {
-  const url = `https://api.github.com/repos/runwove/skills/contents/skills/runwove/${name}?ref=${revision}`
-  try {
-    const response = await fetch(url, {
-      headers: { accept: 'application/vnd.github.raw+json' },
-      redirect: 'error',
-      signal: AbortSignal.timeout(15000),
-    })
-    if (!response.ok || !response.body)
-      throw new Error('下载失败')
-    let data = ''
-    for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
-      data += chunk
-      if (data.length > limit)
-        throw new Error('技能文件过大')
-    }
-    return data
-  }
-  catch {
-    throw new Error(`无法下载官方技能 ${name}，请检查 GitHub 连接或用 --source 提供 runwove/skills@${revision} 的 skills/runwove 目录`)
-  }
-}
-
-async function skillFiles(source?: string) {
-  if (source && (!(await inspect(source))?.isDirectory() || !(await inspect(join(source, 'references')))?.isDirectory()))
+export async function skillFiles(source: string) {
+  if (!(await inspect(source))?.isDirectory() || !(await inspect(join(source, 'references')))?.isDirectory())
     throw new Error('需要包含 references 的本地技能目录，不支持符号链接')
-  return Promise.all(Object.entries(files).map(async ([name, hash]) => {
-    const raw = source
-      ? await read(join(source, name))
-      : await download(name)
-    const text = raw.replaceAll('\r\n', '\n')
-    if (createHash('sha256').update(text).digest('hex') !== hash)
+  return Promise.all(skillPaths.map(async (name) => {
+    const text = (await read(join(source, name))).replaceAll('\r\n', '\n')
+    if (createHash('sha256').update(text).digest('hex') !== files[name])
       throw new Error(`官方技能校验失败 ${name}，需要 runwove/skills@${revision}`)
     return { name, text }
   }))
 }
 
-export async function copySkill(destination: string, source?: string) {
+async function copySkill(destination: string, source: string) {
   const entries = await skillFiles(source)
   await mkdir(join(destination, 'references'), { recursive: true, mode: 0o700 })
   for (const { name, text } of entries)
@@ -107,7 +78,7 @@ export async function setupSkill(root: string, source?: string) {
   // Stage outside the skills directory so hosts cannot discover a partial install.
   const temp = await mkdtemp(join(base, '.runwove-'))
   try {
-    await copySkill(temp, source)
+    await copySkill(temp, source ?? join(root, 'skill'))
     await mkdir(join(temp, 'scripts'), { mode: 0o700 })
     await writeFile(join(temp, 'scripts/runwove.mjs'), launcher, { flag: 'wx', mode: 0o600 })
     if (await inspect(target))

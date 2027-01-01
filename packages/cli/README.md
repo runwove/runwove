@@ -8,7 +8,7 @@
 pnpm dlx runwove
 ```
 
-使用稳定安装的 CLI 时，执行 `runwove setup` 可为当前用户安装官方入口技能。它从 GitHub 读取固定版本的三份 Markdown，校验后写入 `~/.agents/skills/runwove`，在该目录生成指向本机 CLI 的启动脚本。也可用 `--source <技能目录>` 提供对应的本地副本。旧版或已改动的同名技能需要先移出备份。请保留 CLI 安装位置，避免依赖临时 dlx 缓存。
+使用稳定安装的 CLI 时，执行 `runwove setup` 可为当前用户安装官方入口技能。它离线校验 CLI 自带的三份 Markdown，写入 `~/.agents/skills/runwove`，在该目录生成指向本机 CLI 的启动脚本。也可用 `--source <技能目录>` 提供对应的本地副本。旧版或已改动的同名技能需要先移出备份。请保留 CLI 安装位置，避免依赖临时 dlx 缓存。
 
 可以让工作台从内置视频示例开始。用 `runwove install builtin:video-production --json` 预览，确认后在同一命令附加 `--allow <planId>`。
 
@@ -22,9 +22,10 @@ pnpm dlx runwove
 pnpm dlx runwove --version
 pnpm dlx runwove init my-article
 pnpm dlx runwove dev my-article
+pnpm dlx runwove pack my-article --check
 pnpm dlx runwove pack my-article --output my-article.zip
 ```
 
-作者可以用 `runwove import ./existing --output ./draft --name coffee-video` 预览已有工程的工作流草稿。确认后追加 `--allow <planId>`，只在新目录保存。原工程脚本不执行，原文、凭据与历史产物不复制。补齐技能占位说明、审核流程和产物后，再用 `runwove dev ./draft` 调试。
+作者可以用 `runwove import ./existing --output ./draft --name coffee-video` 预览已有工程的工作流草稿。确认后追加 `--allow <planId>`，只在新目录保存。原工程脚本不执行，原文、凭据与历史产物不复制。补齐技能占位说明、审核流程和产物后，再用 `runwove dev ./draft` 调试。用 `pack --check --json` 核对待分享文件，打包时可以附加 `--allow <digest>` 锁定已核对的内容。
 
 [使用说明与源码](https://github.com/runwove/runwove#readme) · [MCP 配置](https://github.com/runwove/runwove/tree/main/packages/mcp)

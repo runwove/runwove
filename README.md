@@ -25,7 +25,7 @@ pnpm build
 pnpm dev --version
 ```
 
-源码构建后可用 `pnpm dev setup` 为当前用户安装 Skill。该命令从 [runwove/skills 固定版本](https://github.com/runwove/skills/tree/eed3ea5cb4911ebcff6a74d349ea689319705ded/skills/runwove) 下载三份 Markdown，校验后安装。已有对应版本时可用 `pnpm dev setup --source ../skills/skills/runwove`。只使用 CLI 或已有 MCP 时可跳过。
+源码构建后可用 `pnpm dev setup` 为当前用户安装 Skill。CLI 随包提供 [runwove/skills](https://github.com/runwove/skills) 的三份 Markdown，按[固定提交与文件摘要](packages/cli/src/skill-lock.json) 离线校验并安装。已有匹配的本地目录时也可用 `pnpm dev setup --source ../skills/skills/runwove`。只使用 CLI 或已有 MCP 时可跳过。
 
 安装目标为 [Codex](https://developers.openai.com/codex/skills/) 与 [OpenCode](https://opencode.ai/docs/skills/) 支持的 `~/.agents/skills/runwove`。它包含本机启动脚本，按绝对路径调用当前安装的 CLI，不依赖会话工作目录，不改 MCP。重复执行会核对现有文件，遇到不同内容时停止。升级或搬迁时请先把旧技能移出技能目录备份，再从新位置安装。请使用稳定的安装目录，临时 dlx 缓存可能被清理。
 
@@ -270,8 +270,9 @@ pnpm dev memory remove 开场 --project ./demo
 
 ## 独立安装与发布检查
 
-- `pnpm package:preview` 构建并核对四个 npm 包，在 `dist/preview-*` 写入安装说明、本地包、依赖锁与固定版 Skill。生成后会在独立的临时用户目录执行冻结安装，验证离线技能接入、示例导入与项目恢复。构建预览时从 GitHub 获取技能，开发者也可用环境变量 `RUNWOVE_SKILL_SOURCE` 指定匹配的技能目录。可将整个新目录复制到另一台机器。目录中的 `runwove` 是工作台程序，内置的 `web/example.zip` 只包含视频工作流源文件。
-- 构建后运行 `pnpm smoke:package`。在 Linux 上用临时注册表和空的用户目录实际执行 `pnpm dlx runwove`，通过本机 Web 导入示例，再用 CLI 和 MCP 查找同一版本。测试会从 npm 下载第三方依赖。
+- 官方入口 Skill 在独立的 [runwove/skills](https://github.com/runwove/skills) 仓库维护。升级时在主仓库执行 `pnpm skill:sync <完整提交SHA> [技能仓库路径]`，默认读取 `../skills` 的已提交版本。核对 `packages/cli/skill/` 与 `packages/cli/src/skill-lock.json` 的差异后运行 `pnpm check` 和预览验证。不要在快照上直接编辑。
+- `pnpm package:preview` 构建并核对四个 npm 包，在 `dist/preview-*` 写入安装说明、本地包、依赖锁与固定版 Skill。生成后会在独立的临时用户目录执行冻结安装，验证离线技能接入、示例导入与项目恢复。技能只保存一份，位于 CLI 包内。构建预览和执行 `setup` 都不访问 GitHub。维护者可设置 `RUNWOVE_SKILL_SOURCE` 额外验证本地技能目录是否与该版本一致。可将整个新目录复制到另一台机器。目录中的 `runwove` 是工作台程序，内置的 `web/example.zip` 只包含视频工作流源文件。
+- 构建后运行 `pnpm smoke:package`。在 Linux 上用临时注册表和空的用户目录实际执行 `pnpm dlx runwove`，验证包内技能安装、启动与重复接入，通过本机 Web 导入示例，再用 CLI 和 MCP 查找同一版本。测试会从 npm 下载第三方依赖。
 - 维护者确认 npm 发布权限及四个包对应的 Trusted Publisher 配置后，才运行 `pnpm release`。bumpp 同步工作区版本、签名提交并推送签名标签。只有 `v*` 标签触发 [release.yaml](.github/workflows/release.yaml)。发布前核对版本、公开包名单、依赖和文件范围，拒绝占位版本 `0.0.0`。预发布版本使用 `next`，稳定版本使用 `latest`。
 
 本仓库采用 [MIT 许可证](LICENSE)。第三方工作流的授权由各自作者声明。

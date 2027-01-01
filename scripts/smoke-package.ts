@@ -11,6 +11,7 @@ import process from 'node:process'
 import { createInterface } from 'node:readline'
 import { Client } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
+import { skillFiles } from '../packages/cli/src/setup'
 import { execute, packPublic, pnpm } from './packages'
 
 const root = await mkdtemp(join(tmpdir(), 'runwove-dlx-'))
@@ -97,6 +98,13 @@ try {
     const first = await lines[Symbol.asyncIterator]().next()
     assert.ok(!first.done, 'pnpm dlx exited before starting the local workbench')
     assert.deepEqual(downloaded, new Set(archives.keys()))
+    const setup = await execute(pnpm, [...dlx, 'setup', '--json'], { cwd, env, timeout: 30000 })
+    const target = join(root, '.agents/skills/runwove')
+    assert.equal(JSON.parse(setup.stdout).status, 'installed')
+    await skillFiles(target)
+    const launcher = join(target, 'scripts/runwove.mjs')
+    const ready = await execute(process.execPath, [launcher, 'setup', '--json'], { cwd, env })
+    assert.equal(JSON.parse(ready.stdout).status, 'ready')
     const result = await execute(pnpm, [
       ...dlx,
       'install',
@@ -128,7 +136,7 @@ try {
     finally {
       await client.close()
     }
-    console.log('pnpm dlx · fresh install, web assets, example import, CLI and MCP lookup passed')
+    console.log('pnpm dlx · fresh install, bundled skill, web assets, example import, CLI and MCP lookup passed')
   }
   finally {
     clearTimeout(timer)

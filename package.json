@@ -36,6 +36,7 @@
     "release": "bumpp",
     "smoke:mcp": "esno scripts/smoke-mcp.ts",
     "smoke:author": "esno scripts/smoke-author.ts",
+    "skill:sync": "esno scripts/sync-skill.ts",
     "package:preview": "pnpm build && esno scripts/preview.ts",
     "smoke:package": "esno scripts/smoke-package.ts"
   },
