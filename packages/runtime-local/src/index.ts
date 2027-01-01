@@ -1,4 +1,7 @@
+export { packWorkflow } from './archive'
 export { diagnose } from './doctor'
 export type { Finding, Options } from './doctor'
+export { findInstalled, installWorkflow, listWorkflows, openInstalled } from './registry'
+export type { Installation } from './registry'
 export { loadWorkflow } from './workflow'
 export type { Workflow } from './workflow'

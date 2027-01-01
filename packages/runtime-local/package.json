@@ -27,9 +27,13 @@
   },
   "dependencies": {
     "@runwove/schema": "workspace:*",
-    "semver": "^7.8.6"
+    "semver": "^7.8.6",
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1"
   },
   "devDependencies": {
-    "@types/semver": "^7.8.0"
+    "@types/semver": "^7.8.0",
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1"
   }
 }

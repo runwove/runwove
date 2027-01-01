@@ -16,6 +16,16 @@ export function relativePath(path: string): string {
   return clean
 }
 
+export async function fileInfo(path: string) {
+  try {
+    return await lstat(path)
+  }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+      throw error
+  }
+}
+
 export async function localFile(root: string, path: string, maxBytes = Infinity) {
   const parts = relativePath(path).split('/')
   let file = root

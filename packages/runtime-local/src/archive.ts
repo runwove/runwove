@@ -1,0 +1,156 @@
+import type { Readable } from 'node:stream'
+import type { Workflow } from './workflow'
+import { createHash } from 'node:crypto'
+import { createReadStream, createWriteStream } from 'node:fs'
+import { link, mkdir, mkdtemp, rm, stat } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { crc32 } from 'node:zlib'
+import { openPromise } from 'yauzl'
+import { ZipFile } from 'yazl'
+import { fileInfo, loadWorkflow, localFile, relativePath } from './workflow'
+
+const limits = { files: 1024, bytes: 128 * 1024 * 1024, archive: 64 * 1024 * 1024 }
+
+function packagePath(raw: string) {
+  const path = relativePath(raw)
+  const parts = path.split('/')
+  if (parts.length > 24 || path.length > 512
+    || parts.some(part => /^(?:\.|node_modules$|(?:nul|con|prn|aux|com\d|lpt\d)(?:\.|$))/i.test(part))
+    || /\.(?:zip|7z|rar|tgz|gz|tar|pem|key|p12|pfx)$/i.test(path)) {
+    throw new Error(`不允许的包路径 ${path}`)
+  }
+  return path
+}
+
+// Only include explicitly declared files. Never walk the user's working tree.
+export async function packageFiles({ root, manifest: m }: Workflow) {
+  const paths = new Set([
+    'runwove.yaml',
+    m.entry,
+    ...Object.values(m.skills ?? {}),
+    ...Object.values(m.resources ?? {}),
+    ...Object.values(m.tools ?? {}).map(tool => tool.entry),
+    ...Object.values(m.dependencies?.packages ?? {}),
+  ].map(packagePath))
+  for (const path of ['README.md', 'LICENSE', 'workflow.lock']) {
+    if (await fileInfo(join(root, path)))
+      paths.add(path)
+  }
+  const unique = new Set([...paths].map(path => path.normalize().toLowerCase()))
+  if (unique.size !== paths.size || paths.size > limits.files)
+    throw new Error('包内路径冲突或文件过多')
+  return [...paths].sort()
+}
+
+export async function extractZip(source: string, root: string) {
+  if ((await stat(source)).size > limits.archive)
+    throw new Error('ZIP 超过 64 MiB')
+  const zip = await openPromise(source, { strictFileNames: true, autoClose: false })
+  const seen = new Set<string>()
+  let bytes = 0
+  try {
+    if (zip.entryCount > limits.files)
+      throw new Error('ZIP 条目过多')
+    for await (const entry of zip.eachEntry()) {
+      const folder = entry.fileName.endsWith('/')
+      const path = packagePath(folder
+        ? entry.fileName.slice(0, -1)
+        : entry.fileName)
+      const key = path.normalize().toLowerCase()
+      if (seen.has(key))
+        throw new Error(`ZIP 路径重复 ${path}`)
+      seen.add(key)
+      const type = (entry.externalFileAttributes >>> 16) & 0o170000
+      if (entry.isEncrypted() || (type && type !== (folder ? 0o040000 : 0o100000)))
+        throw new Error(`不允许加密、链接或特殊文件 ${path}`)
+      if (folder) {
+        if (entry.uncompressedSize)
+          throw new Error('ZIP 目录包含数据')
+        continue
+      }
+      if (bytes + entry.uncompressedSize > limits.bytes)
+        throw new Error('ZIP 展开体积超限')
+      const output = join(root, path)
+      await mkdir(dirname(output), { recursive: true })
+      let checksum = 0
+      await pipeline(await zip.openReadStreamPromise(entry), async function* (input: Readable) {
+        for await (const chunk of input) {
+          bytes += chunk.length
+          if (bytes > limits.bytes)
+            throw new Error('ZIP 展开体积超限')
+          checksum = crc32(chunk, checksum)
+          yield chunk
+        }
+      }, createWriteStream(output, { flags: 'wx', mode: 0o600 }))
+      if (checksum !== entry.crc32)
+        throw new Error(`ZIP 校验失败 ${path}`)
+    }
+  }
+  finally {
+    zip.close()
+  }
+}
+
+// Hash normalized paths and file contents, independent of archive order and timestamps.
+export async function snapshot(workflow: Workflow, destination?: string) {
+  const files = await packageFiles(workflow)
+  const digest = createHash('sha256')
+  let bytes = 0
+  for (const path of files) {
+    const source = await localFile(workflow.root, path, limits.bytes - bytes)
+    const hash = createHash('sha256')
+    const stream = createReadStream(source)
+    async function* chunks() {
+      for await (const chunk of stream) {
+        bytes += chunk.length
+        if (bytes > limits.bytes)
+          throw new Error('包体积超限')
+        hash.update(chunk)
+        yield chunk
+      }
+    }
+    if (destination) {
+      const target = join(destination, path)
+      await mkdir(dirname(target), { recursive: true })
+      await pipeline(chunks(), createWriteStream(target, { flags: 'wx', mode: 0o400 }))
+    }
+    else {
+      for await (const _ of chunks()) { /* Hash without buffering files. */ }
+    }
+    digest.update(path).update('\0').update(hash.digest())
+  }
+  return {
+    files,
+    bytes,
+    digest: digest.digest('hex'),
+  }
+}
+
+export async function packWorkflow(source: string, output: string) {
+  const workflow = await loadWorkflow(source)
+  const path = resolve(output)
+  const temp = await mkdtemp(join(dirname(path), '.runwove-'))
+  try {
+    const bundle = join(temp, 'files')
+    const summary = await snapshot(workflow, bundle)
+    const archive = join(temp, 'workflow.zip')
+    const zip = new ZipFile()
+    const writer = createWriteStream(archive, { flags: 'wx' })
+    zip.on('error', err => writer.destroy(err))
+    for (const name of summary.files)
+      zip.addFile(join(bundle, name), name)
+    const finished = pipeline(zip.outputStream, writer)
+    zip.end()
+    await finished
+    if ((await stat(archive)).size > limits.archive)
+      throw new Error('ZIP 超过 64 MiB')
+    if (await fileInfo(path))
+      throw new Error('输出路径已存在')
+    await link(archive, path)
+    return { path, ...summary }
+  }
+  finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+}

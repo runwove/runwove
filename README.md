@@ -17,6 +17,22 @@ pnpm dev doctor examples/video-production --input topic="Flash Share" --stage na
 
 使用 `--json` 可供工作台解析。退出码 0 表示通过，1 表示命令或数据错误，2 表示当前阶段仍有阻塞项。运行 `pnpm check` 检查类型、代码风格和测试，`pnpm build` 构建后可用 `node packages/cli/bin/runwove.mjs --help` 查看命令。
 
+## 打包与安装
+
+```sh
+pnpm dev pack examples/video-production --output video.zip
+pnpm dev install video.zip
+pnpm dev install examples/video-production
+pnpm dev list
+pnpm dev validate local:video-production@1.0.0
+```
+
+本地安装只保存工作流内容，不执行工具或安装第三方依赖。目录与 ZIP 共用相同的文件选择和内容摘要。仅保留根清单、入口、显式声明的文件，以及可选的 README.md、LICENSE 和 workflow.lock。额外的模板和技能附件请逐项列入 `resources`。打包前自行检查这些文件是否含有敏感信息。
+
+默认存入 `~/.runwove`，可用 `RUNWOVE_HOME` 指定其他本地目录。同名同版本同内容可复用，内容变化需升版。未指定版本的本地包用内容摘要生成开发版本。有多个版本时需指定 `local:名称@版本`。本地标识不能验证发布者身份。
+
+当前上限为 ZIP 64 MiB、展开后 128 MiB、1024 个条目。拒绝链接、路径越界、隐藏文件及常见压缩包扩展名。ZIP 中的源文件放在根目录，打包命令不会覆盖已有文件。
+
 ## 产品方向
 
 Runwove 规划了五类可复用资源。工作流（Workflow）组织任务，技能（Skill）提供专业方法，能力（Capability）约定输入、输出和可选特性，工具（Tool）执行操作，服务提供方（Provider）管理服务接入和账号配置。

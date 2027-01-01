@@ -1,0 +1,94 @@
+import { Buffer } from 'node:buffer'
+import { createWriteStream } from 'node:fs'
+import { chmod, cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ZipFile } from 'yazl'
+import { packWorkflow } from './archive'
+import { findInstalled, installWorkflow, listWorkflows, openInstalled } from './registry'
+
+let dir: string
+const example = 'examples/video-production'
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'runwove-registry-'))
+  vi.stubEnv('RUNWOVE_HOME', dir)
+})
+
+afterEach(async () => {
+  vi.unstubAllEnvs()
+  await rm(dir, { recursive: true, force: true })
+})
+
+it('installs identical snapshots from directory and ZIP under concurrent writers', async () => {
+  const source = join(dir, 'sample')
+  await cp(example, source, { recursive: true })
+  await writeFile(join(source, '.env'), 'private')
+  const zip = join(dir, 'example.zip')
+  const packed = await packWorkflow(source, zip)
+  expect(packed.files).toEqual(['WORKFLOW.md', 'runwove.yaml', 'skills/writing/SKILL.md'])
+  await expect(packWorkflow(source, zip)).rejects.toThrow(/已存在/)
+  const installed = await Promise.all([
+    installWorkflow(zip),
+    installWorkflow(source),
+  ])
+  expect(installed.filter(p => p.reused)).toHaveLength(1)
+  const pin = await findInstalled('video-production@1.0.0')
+  expect(pin.digest).toBe(packed.digest)
+  expect(await listWorkflows()).toEqual([pin])
+  const original = await openInstalled(pin)
+  await writeFile(join(source, 'WORKFLOW.md'), `${await readFile(join(source, 'WORKFLOW.md'), 'utf8')}\nchanged`)
+  await expect(installWorkflow(source)).rejects.toThrow(/不同内容/)
+  expect(await openInstalled(pin)).toEqual(original)
+  const manifest = join(source, 'runwove.yaml')
+  await writeFile(manifest, (await readFile(manifest, 'utf8')).replace('1.0.0', '1.1.0'))
+  await installWorkflow(source)
+  await expect(findInstalled('video-production')).rejects.toThrow(/指定版本/)
+  expect(await openInstalled(pin)).toEqual(original)
+  const file = join(original.root, 'WORKFLOW.md')
+  await chmod(file, 0o600)
+  await writeFile(file, `${await readFile(file, 'utf8')}changed`)
+  await expect(openInstalled(pin)).rejects.toThrow(/已改变/)
+  expect(await readdir(join(dir, 'staging'))).toEqual([])
+})
+
+it.each([
+  ['case', '重复'],
+  ['link', '链接'],
+  ['nested', '包路径'],
+  ['parent', 'invalid relative path'],
+  ['checksum', '校验失败'],
+  ['oversize', '体积超限'],
+])('rejects %s ZIP entries without activating or leaking temporary files', async (kind, message) => {
+  const zip = new ZipFile()
+  const path = join(dir, 'invalid.zip')
+  zip.addBuffer(Buffer.from('sample'), 'aa/content', {
+    mode: kind === 'link'
+      ? 0o120777
+      : 0o100644,
+    compress: false,
+  })
+  if (kind === 'case')
+    zip.addBuffer(Buffer.from('sample'), 'AA/content')
+  if (kind === 'nested')
+    zip.addBuffer(Buffer.from('sample'), 'inner.zip')
+  const done = pipeline(zip.outputStream, createWriteStream(path))
+  zip.end()
+  await done
+  const bytes = await readFile(path)
+  if (kind === 'parent')
+    bytes.write('..', bytes.lastIndexOf('aa/content'))
+  if (kind === 'checksum')
+    bytes.write('x', bytes.indexOf('sample'))
+  if (kind === 'oversize') {
+    const central = bytes.indexOf('PK\x01\x02')
+    bytes.writeUInt32LE(150000000, central + 20)
+    bytes.writeUInt32LE(150000000, central + 24)
+  }
+  await writeFile(path, bytes)
+  await expect(installWorkflow(path)).rejects.toThrow(message)
+  expect(await listWorkflows()).toEqual([])
+  expect(await readdir(join(dir, 'staging'))).toEqual([])
+})
