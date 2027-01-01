@@ -8,7 +8,7 @@
 
 - 本机预览包先按[预览版说明](https://github.com/runwove/runwove/blob/main/scripts/preview.md)安装，将下方脚本路径改成预览目录中的 `node_modules/runwove/bin/runwove.mjs` 绝对路径。
 - 源码安装先在主仓库执行 `pnpm install --frozen-lockfile` 和 `pnpm build`，再按下方示例配置绝对路径。
-- npm 公开发布后可以使用 `command = "pnpm"` 与 `args = ["dlx", "runwove", "mcp"]`。长期使用建议将 `runwove` 替换为带具体版本的包名。
+- 通过 npm 使用时可以选择 `command = "pnpm"` 与 `args = ["dlx", "runwove", "mcp"]`。长期使用建议将 `runwove` 替换为带具体版本的包名。
 
 图形工作台找不到 Node 或 pnpm 时，`command` 也要使用绝对路径。
 
