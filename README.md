@@ -10,7 +10,12 @@ Runwove 是一个开发中的 AI 工作流封装库和开放平台。开发者�
 
 需要 Node.js 24.11+（24.x）或 26+，以及 pnpm 12。当前 npm 包尚未公开发布。
 
-**已有本机预览包**时，解压到独立目录，在该目录执行 `pnpm install --ignore-scripts`，用 `pnpm exec runwove --version` 核对安装。首次安装需要联网获取第三方依赖。详见[预览版说明](scripts/preview.md)。
+**已有本机预览包**时，解压到准备长期保留的目录，在该目录运行以下命令。首条命令需要联网下载第三方依赖。第二条可选，使用预览包内的固定版技能进行离线安装。详见[预览版说明](scripts/preview.md)。
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run setup:skill
+```
 
 **从源码启动**时，在仓库根目录执行以下命令。
 
@@ -20,7 +25,11 @@ pnpm build
 pnpm dev --version
 ```
 
-工作台能访问 `packages/cli/bin/runwove.mjs` 后，可以让它用 `examples/video-production` 在指定目录创建项目，先做文稿，关闭配音。已有项目按名称找回。用户文件留在项目目录。切换工作台后可接着上次进度操作，聊天记录由各工作台管理。
+源码构建后可用 `pnpm dev setup` 为当前用户安装 Skill。该命令从 [runwove/skills 固定版本](https://github.com/runwove/skills/tree/99a6793206ccd18881cbda8549cca2d31531511c/skills/runwove) 下载三份 Markdown，校验后安装。已有对应版本时可用 `pnpm dev setup --source ../skills/skills/runwove`。只使用 CLI 或已有 MCP 时可跳过。
+
+安装目标为 [Codex](https://developers.openai.com/codex/skills/) 与 [OpenCode](https://opencode.ai/docs/skills/) 支持的 `~/.agents/skills/runwove`。它包含本机启动脚本，按绝对路径调用当前安装的 CLI，不依赖会话工作目录，不改 MCP。重复执行会核对现有文件，遇到不同内容时停止。升级或搬迁时请先把旧技能移出技能目录备份，再从新位置安装。请使用稳定的安装目录，临时 dlx 缓存可能被清理。
+
+在工作台启用 Runwove，试试「用内置视频示例创建咖啡的一天项目，关闭配音，先写稿给我审阅」。Skill 用 `install builtin:video-production --json` 预览随 CLI 提供的示例，用户核对计划后才安装。项目可按名称找回，聊天记录由各宿主管理。
 
 ### 本机设置与特殊交互
 
@@ -234,7 +243,7 @@ pnpm dev memory remove 开场 --project ./demo
 
 ## 独立安装与发布检查
 
-- `pnpm package:preview` 构建并核对四个 npm 包，在 `dist/preview-*` 写入安装说明、本地包和相对路径配置。可将整个新目录复制到另一台机器。目录中的 `runwove` 是工作台程序，内置的 `web/example.zip` 只包含视频工作流源文件。
+- `pnpm package:preview` 构建并核对四个 npm 包，在 `dist/preview-*` 写入安装说明、本地包、依赖锁与固定版 Skill。生成后会在独立的临时用户目录执行冻结安装，验证离线技能接入、示例导入与项目恢复。构建预览时从 GitHub 获取技能，开发者也可用环境变量 `RUNWOVE_SKILL_SOURCE` 指定匹配的技能目录。可将整个新目录复制到另一台机器。目录中的 `runwove` 是工作台程序，内置的 `web/example.zip` 只包含视频工作流源文件。
 - 构建后运行 `pnpm smoke:package`。在 Linux 上用临时注册表和空的用户目录实际执行 `pnpm dlx runwove`，通过本机 Web 导入示例，再用 CLI 和 MCP 查找同一版本。测试会从 npm 下载第三方依赖。
 - 维护者确认 npm 发布权限及四个包对应的 Trusted Publisher 配置后，才运行 `pnpm release`。bumpp 同步工作区版本、签名提交并推送签名标签。只有 `v*` 标签触发 [release.yaml](.github/workflows/release.yaml)。发布前核对版本、公开包名单、依赖和文件范围，拒绝占位版本 `0.0.0`。预发布版本使用 `next`，稳定版本使用 `latest`。
 

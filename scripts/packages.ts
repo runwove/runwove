@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import process from 'node:process'
 import { promisify } from 'node:util'
+import { copySkill } from '../packages/cli/src/setup'
 
 export const execute = promisify(execFile)
 export const pnpm = process.env.npm_execpath ?? 'pnpm'
@@ -129,12 +130,20 @@ export async function writePreview(destination: string) {
   const packs = await packPublic(destination, process.env.RUNWOVE_RELEASE_TAG)
   const files = Object.fromEntries(packs.map(p => [p.manifest.name, `file:./${p.filename}`]))
   const { runwove, ...overrides } = files
+  await copySkill(join(destination, 'skill'), process.env.RUNWOVE_SKILL_SOURCE)
   const config = {
     name: 'runwove-preview',
+    scripts: { 'setup:skill': 'runwove setup --source ./skill' },
     private: true,
     dependencies: { runwove },
   }
   await writeFile(join(destination, 'package.json'), `${JSON.stringify(config, null, 2)}\n`)
   await writeFile(join(destination, 'pnpm-workspace.yaml'), `overrides:\n${Object.entries(overrides).map(([name, spec]) => `  '${name}': ${spec}`).join('\n')}\n`)
   await writeFile(join(destination, 'README.md'), await readFile('scripts/preview.md'))
+  await execute(pnpm, [
+    'install',
+    '--lockfile-only',
+    '--ignore-scripts',
+    '--no-frozen-lockfile',
+  ], { cwd: destination })
 }

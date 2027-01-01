@@ -8,7 +8,11 @@
 pnpm dlx runwove
 ```
 
-默认打开「服务连接」。在「工作流」可导入示例和本地 ZIP。工作台通过 `status --json` 查询进度，需要表单或媒体预览时调用 `view <ID> --project <目录> --json`，提交或取消后回到同一会话。普通操作无需打开网页。
+使用稳定安装的 CLI 时，执行 `runwove setup` 可为当前用户安装官方入口技能。它从 GitHub 读取固定版本的三份 Markdown，校验后写入 `~/.agents/skills/runwove`，在该目录生成指向本机 CLI 的启动脚本。也可用 `--source <技能目录>` 提供对应的本地副本。旧版或已改动的同名技能需要先移出备份。请保留 CLI 安装位置，避免依赖临时 dlx 缓存。
+
+可以让工作台从内置视频示例开始。用 `runwove install builtin:video-production --json` 预览，确认后在同一命令附加 `--allow <planId>`。
+
+无参数启动默认打开「服务连接」。在「工作流」可导入示例和本地 ZIP。工作台通过 `status --json` 查询进度，需要表单或媒体预览时调用 `view <ID> --project <目录> --json`，提交或取消后回到同一会话。普通操作无需打开网页。
 
 新增 MiniMax 连接时工作台可调用 `provider add minimax --json`。密钥仅在平台的本机页面填写。命令返回连接标识，工作台按需调用 `provider bind` 和 `provider sample`，分别打开项目授权和单次试音确认页。试音按行从已审快照取原文，命令行无需传递文稿。结果不明且存在未决回执时，工作台可用 `provider reconcile` 打开核对页。解除等待不会重发试音。
 

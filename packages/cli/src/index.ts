@@ -1,14 +1,17 @@
 import type { Action, Options } from '@runwove/runtime-local'
 import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
 const help = `Runwove · 本地工作流
 
   runwove [--port 端口]                打开本机设置与辅助工具
+  runwove setup [--source 技能目录]    为当前用户安装 Runwove Skill，默认从 GitHub 获取固定版本
   runwove view <ID> [--no-open]       临时打开当前阶段的交互界面
   runwove init [目录] [--name 名称]     创建 Host 工作流模板
   runwove dev [目录] [--once]          打开调试工作台，或检查一次后退出
   runwove mcp [--project 目录]          启动本地 MCP 服务，可用 --source 指定待导入包
+  runwove install builtin:video-production  预览 CLI 内置视频工作流
   runwove install <目录或 ZIP>          预览安装，确认后附加 --allow 计划ID
   runwove prepare <名称@版本>           预览依赖环境，确认后附加 --allow 计划ID
   runwove uninstall <名称@版本>         预览卸载，确认后附加 --allow 计划ID
@@ -150,6 +153,18 @@ async function main() {
   }
   if (values.help) {
     console.log(help)
+    return
+  }
+  if (command === 'setup') {
+    if (positionals.length !== 1 || values.source === '' || Object.keys(values).some(k => !['source', 'json'].includes(k)))
+      throw new Error('用法 runwove setup [--source 技能目录] [--json]')
+    const { setupSkill } = await import('./setup')
+    const result = await setupSkill(fileURLToPath(new URL('../', import.meta.url)), values.source)
+    console.log(values.json
+      ? JSON.stringify(result)
+      : `Runwove Skill ${result.status === 'installed'
+        ? '已安装'
+        : '已就绪'} · ${result.directory}\n在工作台中启用 runwove，可试试「用内置视频示例写一段咖啡短片文稿，关闭配音」。`)
     return
   }
   if (command === 'provider' && (source === 'bind' || source === 'sample' || source === 'reconcile')) {
@@ -298,7 +313,7 @@ async function main() {
     return
   }
   if (values.source !== undefined || values.port !== undefined)
-    throw new Error('--source 仅用于 mcp，--port 仅用于 Web')
+    throw new Error('--source 仅用于 setup 或 mcp，--port 仅用于 Web')
   const local = await import('@runwove/runtime-local')
   const print = (result: unknown) => console.log(JSON.stringify(result, null, values.json ? 0 : 2))
   const project = values.project ?? '.'
@@ -392,9 +407,12 @@ async function main() {
   if (command === 'install') {
     if (!positionals[1])
       throw new Error('请提供目录或 ZIP')
+    const path = source === 'builtin:video-production'
+      ? fileURLToPath(new URL('../web/example.zip', import.meta.url))
+      : source
     if (!values.allow)
-      return print(await local.prepareWorkflow(source))
-    const result = await local.installWorkflow(source, values.allow)
+      return print(await local.prepareWorkflow(path))
+    const result = await local.installWorkflow(path, values.allow)
     console.log(values.json
       ? JSON.stringify(result)
       : `${result.reused ? '复用' : '已安装'} ${result.name}@${result.version} · ${result.files.length} 个文件`)

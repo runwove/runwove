@@ -28,8 +28,9 @@ jobs:
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Build and check package contents against the release tag
-        run: pnpm package:preview
+      - run: pnpm build
+      - name: Check published package contents against the release tag
+        run: pnpm smoke:package
         env:
           RUNWOVE_RELEASE_TAG: ${{ github.ref_name }}
       - name: Publish public packages

@@ -97,7 +97,18 @@ try {
     const first = await lines[Symbol.asyncIterator]().next()
     assert.ok(!first.done, 'pnpm dlx exited before starting the local workbench')
     assert.deepEqual(downloaded, new Set(archives.keys()))
+    const result = await execute(pnpm, [
+      ...dlx,
+      'install',
+      'builtin:video-production',
+      '--json',
+    ], { cwd, env, timeout: 30000 })
+    const preview = JSON.parse(result.stdout)
+    assert.equal(preview.workflow.name, 'video-production')
+    assert.equal(preview.installed, false)
+    assert.equal(preview.scriptsExecuted, false)
     const pin = await exercise(new URL(JSON.parse(first.value).url))
+    assert.deepEqual(preview.workflow, pin)
     const { stdout } = await execute(pnpm, [...dlx, 'list', '--json'], { cwd, env, timeout: 30000 })
     assert.deepEqual(JSON.parse(stdout), [pin])
     const client = new Client({ name: 'runwove-package', version: '1.0.0' })

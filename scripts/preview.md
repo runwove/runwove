@@ -1,15 +1,23 @@
 # Runwove 本机预览版
 
-这个目录包含四个本地 npm 包。需要 Node.js 24.11+（24.x）或 26+ 和 pnpm 12。无需克隆源码、登录 Runwove 或配置模型。首次安装会从 npm 下载第三方依赖。
+这个目录包含四个本地 npm 包、依赖锁和官方 Runwove 入口技能。需要 Node.js 24.11+（24.x）或 26+ 和 pnpm 12。无需克隆源码、登录 Runwove 或配置模型。首次安装会从 npm 下载第三方依赖。
 
-在解压后的目录中打开终端，依次执行下面的命令。
+把目录解压到准备长期保留的位置。要在当前用户的工作台安装 Runwove Skill，在此目录依次执行以下命令。
 
 ```sh
-pnpm install --ignore-scripts
-pnpm exec runwove --version
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run setup:skill
 ```
 
-在工作台启用 [Runwove Skill](https://github.com/runwove/skills)，让它通过 Node.js 调用本目录下的 `node_modules/runwove/bin/runwove.mjs`。在会话中指定本地工作流目录或 ZIP 和项目位置，核对安装计划，之后可直接按项目名继续。MCP 可选。
+第二条命令在本机校验 `skill/` 下的三份官方文档，并在 `~/.agents/skills/runwove` 安装技能和指向此目录的启动脚本。这一步无需联网，不改 MCP 配置，不自动安装工作流。只使用 CLI 时可跳过它。安装后请保留解压目录。
+
+在支持该技能目录的工作台新开会话，选择 Runwove。可以先试试这句。
+
+> 用 Runwove 内置视频示例，在当前目录新建「咖啡的一天」项目。关闭配音，先写一段 30 秒的口播稿，写完给我审阅。
+
+工作台会先展示内置示例的安装计划。核对后确认，再开始创作。之后可以在新会话里说「用 Runwove 继续咖啡的一天」，无需提供路径或 ID。其他工作流可指定本地目录或 ZIP。
+
+安装命令可以重复执行。遇到同名技能、手动修改或预览目录搬迁时，先将已有的 `~/.agents/skills/runwove` 移到技能目录外备份，再在新位置重做以上两步。卸载入口技能时移出该目录即可，本机项目和工作流仍保留。
 
 新增 MiniMax 连接时可在本目录执行 `pnpm exec runwove provider add minimax`。请在打开的本机页面填写密钥，勿发给工作台。保存只建立连接，尚未授权项目或确认费用。需要试音时，工作台通过 `provider bind` 和 `provider sample` 分别打开授权和费用确认页。请核对项目、接收方、原文、音色和费用后再确认。若中断后有待核对回执，可让工作台调用 `provider reconcile` 打开核对页。核对账单和本机文件后才能解除等待，结果不明时不要重复试音。
 
