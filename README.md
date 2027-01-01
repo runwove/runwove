@@ -33,6 +33,30 @@ pnpm dev validate local:video-production@1.0.0
 
 当前上限为 ZIP 64 MiB、展开后 128 MiB、1024 个条目。拒绝链接、路径越界、隐藏文件及常见压缩包扩展名。ZIP 中的源文件放在根目录，打包命令不会覆盖已有文件。
 
+## 在工作台中继续项目
+
+```sh
+pnpm dev project create ./demo
+pnpm dev run local:video-production --project ./demo --input topic="Flash Share" --config voiceMode=none --json
+pnpm dev skill writing --project ./demo --json
+pnpm dev status ./demo --verify --json
+```
+
+将工作台写好的稿件存成 `demo/文稿.md`。提交时使用最新结果里的 `revision` 和 `requestId`，以下以变量表示。收到回执后用返回的新值进行下一次操作。
+
+```sh
+pnpm dev submit script 文稿.md --project ./demo --revision "$REV" --request "$REQUEST" --json
+```
+
+- `waiting_host` 表示工作台可以按 `task.instructions` 继续创作。`waiting_user` 时查看 `pending`、`modified` 和 `findings`，展示对应产物或缺失项。
+- 用户审阅本次版本后才能调用 `approve` 或 `reject "修改意见"`。工作台通过 `stage storyboard` 等命令选择下一阶段。可用 `configure --config voiceMode=none` 修改普通配置。上述写操作均需带上项目路径、修订号和请求 ID。
+- 登记时用 `--from script` 指明已确认的上游产物，可重复传入。未指定时依赖当前全部已确认产物。修订稿件后受影响的产物会标为 `stale`。
+- `pause` 暂停，`resume` 重新核对项目文件并恢复，`cancel` 取消后续操作。`finish` 核对必需产物与审核状态。已结束的运行会在下次启动时归档。
+
+项目目录中的 `.runwove/` 保存运行状态与产物快照，可能包含私人资料，请勿随工作流发布。普通输入和配置明文存储。当前原型不接收凭据。运行时负责登记工作台产生的文件，资源包里的脚本不会自动执行。
+
+构建后执行 `pnpm smoke:video` 可用临时目录测试无配音交付流程。测试依赖 FFmpeg（含 drawtext 和 mpeg4）、FFprobe 和 zip，由测试脚本创建 2 秒标题卡、模拟审阅并校验导出文件，完成后清理。
+
 ## 产品方向
 
 Runwove 规划了五类可复用资源。工作流（Workflow）组织任务，技能（Skill）提供专业方法，能力（Capability）约定输入、输出和可选特性，工具（Tool）执行操作，服务提供方（Provider）管理服务接入和账号配置。

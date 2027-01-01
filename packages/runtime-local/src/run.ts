@@ -1,0 +1,273 @@
+import type { Options } from './doctor'
+import type { Project, Run } from './project'
+import type { Installation } from './registry'
+import type { Workflow } from './workflow'
+import { createHash, randomUUID } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { changedFiles, currentArtifacts, currentDigest, invalidate, submit } from './artifacts'
+import { diagnose, resolveValues } from './doctor'
+import { mutate, openProject, readRun } from './project'
+import { openInstalled } from './registry'
+import { localFile } from './workflow'
+
+export type Action =
+  | { type: 'submit', id: string, path: string, from?: string[] }
+  | { type: 'approve' }
+  | { type: 'reject', feedback: string }
+  | { type: 'configure', options: Options }
+  | { type: 'stage', stage: string }
+  | { type: 'cancel' | 'pause' | 'resume' | 'finish' }
+
+export interface Request {
+  revision: number
+  requestId: string
+  action: Action
+}
+
+function ended(run: Run) {
+  return run.status === 'cancelled' || run.status === 'completed'
+}
+
+function assignments(workflow: Workflow, options: Options) {
+  const stage = options.stage ?? workflow.stages.keys().next().value
+  if (!stage || !workflow.stages.has(stage))
+    throw new Error('请选择工作流定义中的阶段')
+  return {
+    stage,
+    inputs: resolveValues(workflow.manifest.inputs, options.inputs),
+    config: resolveValues(workflow.manifest.config, options.config),
+  }
+}
+
+async function describe(ctx: Project, run: Run, workflow: Workflow, verify: boolean) {
+  const pending = run.artifacts.find(a => a.status === 'pending')
+  const report = await diagnose(workflow, run)
+  const modified = verify
+    ? await changedFiles(ctx, currentArtifacts(run))
+    : []
+  const status = run.status !== 'active'
+    ? run.status
+    : pending || !report.ready || modified.length
+      ? 'waiting_user'
+      : 'waiting_host'
+  return {
+    projectId: ctx.projectId,
+    runId: run.runId,
+    workflow: run.workflow,
+    requestId: run.requestId,
+    revision: run.revision,
+    stageId: run.stage,
+    status,
+    inputs: run.inputs,
+    config: run.config,
+    findings: report.findings,
+    modified: modified.map(a => a.id),
+    pending,
+    feedback: run.feedback,
+    artifacts: run.artifacts,
+    task: status === 'waiting_host'
+      ? {
+          instructions: workflow.stages.get(run.stage),
+          stages: [
+            ...workflow.stages.keys(),
+          ],
+          skills: Object.keys(workflow.manifest.skills ?? {}),
+          expectedArtifacts: Object.keys(workflow.manifest.artifacts ?? {}).filter((id) => {
+            const stage = workflow.manifest.artifacts?.[id]?.stage
+            return !stage || stage === run.stage
+          }),
+        }
+      : undefined,
+  }
+}
+
+export async function startRun(project: string, workflow: Installation, options: Options = {}) {
+  const ctx = await openProject(project)
+  const loaded = await openInstalled(workflow)
+  const run = await mutate(ctx, async (previous) => {
+    if (previous && !ended(previous))
+      throw new Error('项目已有未结束的运行，请先恢复或取消')
+    if (previous && previous.workflow.digest !== workflow.digest)
+      throw new Error('工作流版本与项目绑定不一致')
+    return {
+      schemaVersion: 1,
+      projectId: ctx.projectId,
+      runId: randomUUID(),
+      workflow: { name: workflow.name, version: workflow.version, digest: workflow.digest },
+      requestId: randomUUID(),
+      revision: 1,
+      status: 'active',
+      ...assignments(loaded, {
+        ...options,
+        config: {
+          ...previous?.config,
+          ...options.config,
+        },
+      }),
+      artifacts: [],
+      receipts: [],
+    }
+  })
+  return describe(ctx, run, loaded, false)
+}
+
+async function activeRun(ctx: Project) {
+  const run = await readRun(ctx)
+  if (!run)
+    throw new Error('项目尚未开始运行')
+  return run
+}
+
+export async function status(project: string, verify = false) {
+  const ctx = await openProject(project)
+  const run = await activeRun(ctx)
+  return describe(ctx, run, await openInstalled(run.workflow), verify)
+}
+
+export async function readSkill(project: string, name: string) {
+  const ctx = await openProject(project)
+  const run = await activeRun(ctx)
+  const workflow = await openInstalled(run.workflow)
+  const path = workflow.manifest.skills?.[name]
+  if (!path || !Object.hasOwn(workflow.manifest.skills ?? {}, name))
+    throw new Error('工作流未声明此技能')
+  return readFile(await localFile(workflow.root, path, 256 * 1024), 'utf8')
+}
+
+async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action) {
+  if (ended(run))
+    throw new Error('运行已结束')
+  if (action.type === 'cancel') {
+    run.status = 'cancelled'
+    return
+  }
+  if (action.type === 'resume') {
+    run.status = 'active'
+    return
+  }
+  if (run.status === 'paused')
+    throw new Error('请先恢复运行')
+  if (action.type === 'pause') {
+    run.status = 'paused'
+    return
+  }
+
+  const pending = run.artifacts.find(a => a.status === 'pending')
+  if (action.type === 'reject' || action.type === 'approve') {
+    if (!pending)
+      throw new Error('没有待审产物')
+    if (action.type === 'reject') {
+      pending.status = 'rejected'
+      run.feedback = action.feedback
+      return
+    }
+    if ((await changedFiles(ctx, currentArtifacts(run))).length)
+      throw new Error('文件已修改或缺失，请重新登记')
+    pending.status = 'approved'
+    return
+  }
+  if (pending)
+    throw new Error('请先审阅当前产物')
+  if (action.type === 'stage') {
+    if (!workflow.stages.has(action.stage))
+      throw new Error('未知阶段')
+    run.stage = action.stage
+    return
+  }
+  if (action.type === 'configure') {
+    const { inputs, config } = action.options
+    const next = assignments(workflow, {
+      stage: run.stage,
+      inputs: {
+        ...run.inputs,
+        ...inputs,
+      },
+      config: {
+        ...run.config,
+        ...config,
+      },
+    })
+    if (currentArtifacts(run).length && inputs && Object.keys(inputs).length)
+      throw new Error('已有已审产物，请通过修订产物更新内容')
+    const affected = new Set<string>()
+    const { manifest } = workflow
+    for (const key of Object.keys(config ?? {})) {
+      if (JSON.stringify(run.config[key]) === JSON.stringify(next.config[key]))
+        continue
+      const stage = manifest.config?.[key]?.stage
+      if (stage)
+        affected.add(stage)
+      else
+        affected.add('*')
+    }
+    const outdated = currentArtifacts(run).filter(item => affected.has('*') || affected.has(item.stage))
+    invalidate(run, outdated.map(item => item.revision))
+    Object.assign(run, next)
+    return
+  }
+  if (!(await diagnose(workflow, run)).ready)
+    throw new Error('当前阶段有阻塞项，请查看 status')
+  if (action.type === 'submit') {
+    await submit(ctx, run, workflow.manifest, action.id, action.path, action.from)
+    delete run.feedback
+    return
+  }
+  if (action.type !== 'finish')
+    throw new Error('未知操作')
+  const active = currentArtifacts(run)
+  const { artifacts, outputs } = workflow.manifest
+  const required = new Set(Object.values(outputs ?? {}).map(output => output.artifact))
+  for (const [id, field] of Object.entries(artifacts ?? {})) {
+    if (field.required !== false)
+      required.add(id)
+  }
+  for (const id of required) {
+    if (!active.some(a => a.id === id && a.status === 'approved'))
+      throw new Error(`缺少已确认的产物 ${id}`)
+  }
+  if ((await changedFiles(ctx, active)).length)
+    throw new Error('文件已修改或缺失，请重新登记')
+  run.status = 'completed'
+}
+
+export async function updateRun(project: string, request: Request) {
+  const ctx = await openProject(project)
+  const { requestId, revision, action } = request
+  let loaded: Workflow | undefined
+  let receipt: Run['receipts'][number] | undefined
+  const run = await mutate(ctx, async (previous) => {
+    if (!previous)
+      throw new Error('项目尚未开始运行')
+    const prior = previous.receipts.find(r => r.requestId === requestId)
+    const fingerprint = (digest?: string) => createHash('sha256').update(JSON.stringify([revision, action, digest])).digest('hex')
+    if (prior) {
+      const digest = action.type === 'submit'
+        ? await currentDigest(ctx, action.path)
+        : undefined
+      if (prior.fingerprint !== fingerprint(digest))
+        throw new Error('请求已处理，拒绝不同内容')
+      receipt = prior
+      return previous
+    }
+    if (previous.revision !== revision || previous.requestId !== requestId)
+      throw new Error('修订已过期，请重新读取 status')
+    loaded = await openInstalled(previous.workflow)
+    await apply(ctx, previous, loaded, action)
+    previous.revision++
+    previous.requestId = randomUUID()
+    const digest = action.type === 'submit'
+      ? previous.artifacts.at(-1)?.digest
+      : undefined
+    receipt = {
+      requestId,
+      revision: previous.revision,
+      fingerprint: fingerprint(digest),
+    }
+    previous.receipts.push(receipt)
+    return previous
+  })
+  return {
+    ...await describe(ctx, run, loaded ?? await openInstalled(run.workflow), action.type === 'resume'),
+    receipt,
+  }
+}

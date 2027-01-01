@@ -27,11 +27,15 @@
   },
   "dependencies": {
     "@runwove/schema": "workspace:*",
+    "@sinclair/typebox": "^0.34.52",
+    "proper-lockfile": "^4.1.2",
     "semver": "^7.8.6",
+    "yaml": "^2.9.1",
     "yauzl": "^3.4.0",
     "yazl": "^3.3.1"
   },
   "devDependencies": {
+    "@types/proper-lockfile": "^4.1.4",
     "@types/semver": "^7.8.0",
     "@types/yauzl": "^3.4.0",
     "@types/yazl": "^3.3.1"

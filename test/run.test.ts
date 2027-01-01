@@ -1,0 +1,155 @@
+import type { Action, Installation } from '@runwove/runtime-local'
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createProject, installWorkflow, readSkill, startRun, status, updateRun } from '@runwove/runtime-local'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+let dir: string
+let root: string
+let pin: Installation
+let current: Awaited<ReturnType<typeof status>>
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'runwove-run-'))
+  root = join(dir, 'Flash Share')
+  vi.stubEnv('RUNWOVE_HOME', join(dir, 'home'))
+  pin = await installWorkflow('examples/video-production')
+  await createProject(root)
+  current = await startRun(root, pin, {
+    inputs: { topic: 'Flash Share' },
+  })
+})
+
+afterEach(async () => {
+  vi.unstubAllEnvs()
+  await rm(dir, { recursive: true, force: true })
+})
+
+function send(action: Action) {
+  return updateRun(root, { revision: current.revision, requestId: current.requestId, action })
+}
+
+async function act(action: Action) {
+  current = await send(action)
+  return current
+}
+
+const submit = { type: 'submit', id: 'script', path: '文稿.md' } as const
+
+it('resumes a pending review without changing project identity or losing the pinned workflow', async () => {
+  expect(current.status).toBe('waiting_host')
+  expect(current.task?.instructions).toContain('口播稿')
+  expect(await readSkill(root, 'writing')).toContain('编写短视频')
+  await expect(readSkill(root, '../other')).rejects.toThrow()
+  await expect(startRun(root, pin)).rejects.toThrow(/未结束/)
+  await writeFile(join(root, submit.path), '开头')
+  await act(submit)
+  const { runId, pending } = current
+  expect(current.status).toBe('waiting_user')
+  expect((await act({ type: 'pause' })).status).toBe('paused')
+  await expect(send({ type: 'approve' })).rejects.toThrow(/恢复/)
+  current = await status(root)
+  expect(await act({ type: 'resume' })).toMatchObject({ runId, pending, status: 'waiting_user' })
+  expect((await act({ type: 'reject', feedback: '请重写' })).feedback).toBe('请重写')
+  await act({ type: 'cancel' })
+  await expect(send({ type: 'resume' })).rejects.toThrow(/结束/)
+  const next = await startRun(root, pin)
+  expect(next.runId).not.toBe(runId)
+  expect(next.status).toBe('waiting_user')
+  expect(await readFile(join(root, '.runwove/history', `${runId}.json`), 'utf8')).toContain('cancelled')
+})
+
+it('serializes duplicate writers and rejects stale or changed payloads', async () => {
+  await writeFile(join(root, submit.path), '初稿')
+  const [first, second] = await Promise.all([
+    send(submit),
+    send(submit),
+  ])
+  expect(second.receipt).toEqual(first.receipt)
+  expect(second.revision).toBe(2)
+  expect(second.artifacts).toHaveLength(1)
+  await expect(send({ type: 'cancel' })).rejects.toThrow(/不同内容/)
+  await writeFile(join(root, submit.path), '已编辑')
+  await expect(send(submit)).rejects.toThrow(/不同内容/)
+  current = await status(root, true)
+  expect(current.modified).toEqual(['script'])
+  await expect(send({ type: 'approve' })).rejects.toThrow(/已修改/)
+  await expect(updateRun(root, {
+    requestId: current.requestId,
+    revision: 1,
+    action: { type: 'approve' },
+  })).rejects.toThrow(/过期/)
+})
+
+it('invalidates dependent approvals on rewrite and preserves the old bytes', async () => {
+  await writeFile(join(root, submit.path), '初稿')
+  const old = (await act(submit)).pending!
+  await act({ type: 'approve' })
+  await act({ type: 'stage', stage: 'storyboard' })
+  await writeFile(join(root, '分镜.md'), '镜头')
+  await act({
+    type: 'submit',
+    id: 'storyboard',
+    path: '分镜.md',
+    from: ['script'],
+  })
+  await act({ type: 'approve' })
+  await act({ type: 'stage', stage: 'script' })
+  await writeFile(join(root, submit.path), '第二版')
+  await act(submit)
+  expect(current.artifacts.map(item => item.status)).toEqual(['stale', 'stale', 'pending'])
+  expect(await readFile(join(root, '.runwove/objects', old.digest), 'utf8')).toBe('初稿')
+  await act({ type: 'approve' })
+  await expect(send({ type: 'finish' })).rejects.toThrow(/缺少/)
+})
+
+it('validates configuration and paths before committing a revision', async () => {
+  await expect(send({ ...submit, path: '../文稿.md' })).rejects.toThrow(/路径/)
+  await expect(send({ ...submit, path: '.runwove/state.json' })).rejects.toThrow(/隐藏/)
+  await symlink(dir, join(root, 'outside'), 'junction')
+  await expect(send({ ...submit, path: 'outside/data.md' })).rejects.toThrow(/链接/)
+  expect((await status(root)).revision).toBe(1)
+  expect((await act({ type: 'stage', stage: 'narration' })).status).toBe('waiting_user')
+  await expect(send({
+    type: 'configure',
+    options: {
+      config: { voiceSpeed: -1 },
+    },
+  })).rejects.toThrow(/voiceSpeed/)
+  expect((await act({
+    type: 'configure',
+    options: {
+      config: { voiceMode: 'none' },
+    },
+  })).status).toBe('waiting_host')
+})
+
+it('keeps approvals from unrelated stages when a scoped setting changes', async () => {
+  await writeFile(join(root, submit.path), '初稿')
+  await act(submit)
+  await act({ type: 'approve' })
+  await act({
+    type: 'configure',
+    options: {
+      config: { voiceSpeed: 1.4 },
+    },
+  })
+  expect(current.artifacts[0]?.status).toBe('approved')
+  await act({ type: 'cancel' })
+  const next = await startRun(root, pin)
+  expect(next.config.voiceSpeed).toBe(1.4)
+})
+
+it('rejects a renamed non-media file even if the extension matches', async () => {
+  await act({
+    type: 'configure',
+    options: {
+      config: { voiceMode: 'none' },
+    },
+  })
+  await act({ type: 'stage', stage: 'narration' })
+  await writeFile(join(root, 'voice.wav'), 'renamed')
+  await expect(send({ type: 'submit', id: 'voicePreview', path: 'voice.wav' })).rejects.toThrow(/文件头/)
+  expect((await status(root)).artifacts).toHaveLength(0)
+})

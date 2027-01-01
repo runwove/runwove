@@ -26,6 +26,7 @@ config:
   voiceMode:
     type: string
     scope: project
+    stage: narration
     title: 配音方式
     enum: [synthesize, none]
     default: synthesize
@@ -38,6 +39,7 @@ config:
   voiceSpeed:
     type: number
     scope: workflow
+    stage: narration
     title: 语速
     minimum: 0.5
     maximum: 2

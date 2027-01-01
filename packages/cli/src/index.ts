@@ -1,3 +1,4 @@
+import type { Action, Options } from '@runwove/runtime-local'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 
@@ -9,6 +10,19 @@ const help = `Runwove · 本地工作流
   runwove validate [目录或 runwove.yaml]  校验 Host 清单与文件引用
   runwove doctor [目录] [--stage ID]    检查当前阶段和后续缺项
 
+  runwove project create <目录>         建立本地项目
+  runwove run <目录或 local:名称>       在项目中新建运行
+  runwove status [目录] [--verify]      查看当前任务，可校验产物
+  runwove skill <别名>                  读取当前工作流的技能
+  runwove stage <阶段>                  切换工作阶段
+  runwove configure                     补充 --input 或 --config
+  runwove submit <产物ID> <相对路径>    登记产物，可重复 --from 上游ID
+  runwove approve | reject <意见>      确认或退回当前待审版本
+  runwove pause | resume | cancel | finish
+
+  --project 目录       默认当前目录
+  --revision N         修改运行时必填，取自 status
+  --request ID         修改运行时必填，取自 status.requestId
   --input key=value   提供普通输入，可重复
   --config key=value  覆盖普通配置，可重复
   --json              输出结构化结果
@@ -32,6 +46,42 @@ function fields(entries: string[] = []) {
   return result
 }
 
+function actionFor(command: string, args: string[], options: Options, from?: string[]): Action {
+  const [first, second] = args
+  switch (command) {
+    case 'approve':
+    case 'cancel':
+    case 'finish':
+    case 'pause':
+    case 'resume':
+      if (!args.length)
+        return { type: command }
+      break
+    case 'stage':
+      if (first && args.length === 1)
+        return { type: command, stage: first }
+      break
+    case 'reject':
+      if (first?.trim() && args.length === 1)
+        return { type: command, feedback: first }
+      break
+    case 'submit':
+      if (first && second && args.length === 2) {
+        return {
+          type: command,
+          id: first,
+          path: second,
+          from,
+        }
+      }
+      break
+    case 'configure':
+      if (!args.length && (Object.keys(options.inputs ?? {}).length || Object.keys(options.config ?? {}).length))
+        return { type: command, options }
+  }
+  throw new Error('命令或参数无效，使用 runwove --help 查看用法')
+}
+
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
@@ -40,6 +90,11 @@ async function main() {
       json: { type: 'boolean' },
       output: { type: 'string' },
       stage: { type: 'string' },
+      project: { type: 'string' },
+      request: { type: 'string' },
+      revision: { type: 'string' },
+      verify: { type: 'boolean' },
+      from: { type: 'string', multiple: true },
       config: { type: 'string', multiple: true },
       input: { type: 'string', multiple: true },
     },
@@ -49,6 +104,25 @@ async function main() {
     console.log(help)
     return
   }
+  const local = await import('@runwove/runtime-local')
+  const print = (result: unknown) => console.log(JSON.stringify(result, null, values.json ? 0 : 2))
+  const project = values.project ?? '.'
+  const options = {
+    inputs: fields(values.input),
+    config: fields(values.config),
+  }
+  if (command === 'project' && source === 'create' && positionals.length === 3)
+    return print(await local.createProject(positionals[2]!))
+  if (command === 'run' && positionals.length === 2) {
+    const pin = source.startsWith('local:')
+      ? await local.findInstalled(source.slice(6))
+      : await local.installWorkflow(source)
+    return print(await local.startRun(project, pin, { ...options, stage: values.stage }))
+  }
+  if (command === 'status' && positionals.length <= 2)
+    return print(await local.status(values.project ?? source, values.verify))
+  if (command === 'skill' && positionals.length === 2)
+    return print({ name: source, content: await local.readSkill(project, source) })
   if (positionals.length > 2 || ![
     'validate',
     'doctor',
@@ -56,9 +130,12 @@ async function main() {
     'install',
     'pack',
   ].includes(command)) {
-    throw new Error('命令或参数无效，使用 runwove --help 查看用法')
+    const action = actionFor(command, positionals.slice(1), options, values.from)
+    const revision = Number(values.revision)
+    if (!Number.isSafeInteger(revision) || revision < 1 || !values.request)
+      throw new Error('先读取 status，再指定 --revision 和 --request')
+    return print(await local.updateRun(project, { revision, requestId: values.request, action }))
   }
-  const local = await import('@runwove/runtime-local')
   if (command === 'list') {
     const items = await local.listWorkflows()
     console.log(values.json
@@ -102,8 +179,7 @@ async function main() {
   }
   const report = await local.diagnose(workflow, {
     stage: values.stage,
-    inputs: fields(values.input),
-    config: fields(values.config),
+    ...options,
   })
   if (!report.ready)
     process.exitCode = 2
