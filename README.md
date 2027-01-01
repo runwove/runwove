@@ -15,6 +15,8 @@ pnpm dev doctor examples/video-production --input topic="Flash Share" --stage na
 
 `validate` 检查 v1 Host 清单、阶段和本地引用。`doctor` 按当前阶段区分阻塞项与稍后需要的配置。只做静态检查，不执行包中脚本或发起付费请求。示例默认启用语音合成，尚未接入的能力会在对应阶段报告缺口。普通字段可重复传入 `--input key=value` 和 `--config key=value`，不要传入密钥。
 
+运行时的 `resolveCapability` 按能力 ID、契约版本、指定工具和模型实际支持的全部特性筛选候选。外部工具需由宿主提供已选实现和当前工作流的授权检查。原绑定改变时不会自动换用其他服务。当前 CLI 内置 ZIP 工具，配音匹配仅用模拟数据验证，未接入真实服务。
+
 使用 `--json` 可供工作台解析。退出码 0 表示通过，1 表示命令或数据错误，2 表示当前阶段仍有阻塞项。运行 `pnpm check` 检查类型、代码风格和测试，`pnpm build` 构建后可用 `node packages/cli/bin/runwove.mjs --help` 查看命令。
 
 ## 打包与安装

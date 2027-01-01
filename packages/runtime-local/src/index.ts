@@ -1,4 +1,6 @@
 export { packWorkflow } from './archive'
+export { resolveCapability } from './capabilities'
+export type { ToolOffer, ToolSelection } from './capabilities'
 export { indexProject, listProjects } from './discovery'
 export { diagnose } from './doctor'
 export type { Finding, Options } from './doctor'
