@@ -28,7 +28,10 @@ function cli(...args: string[]) {
 try {
   const bundle = join(root, 'workflow.zip')
   cli('pack', 'examples/video-production', '--output', bundle)
-  cli('install', bundle)
+  const installation = cli('install', bundle)
+  assert.deepEqual(cli('list'), [])
+  assert.equal(installation.network, false)
+  assert.equal(cli('install', bundle, '--allow', installation.planId).digest, installation.workflow.digest)
   cli('project', 'create', project)
   let state = cli('run', 'local:video-production', '--input', 'topic=Runwove', '--config', 'voiceMode=none')
   function act(...args: string[]) {

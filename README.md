@@ -25,11 +25,14 @@ pnpm dev doctor examples/video-production --input topic="Flash Share" --stage na
 
 ```sh
 pnpm dev pack examples/video-production --output video.zip
-pnpm dev install video.zip
-pnpm dev install examples/video-production
+pnpm dev install video.zip --json
+# 查看计划并确认后，将 PLAN 设为返回的 planId
+pnpm dev install video.zip --allow "$PLAN"
 pnpm dev list
 pnpm dev validate local:video-production@1.1.0
 ```
+
+`install` 默认只预览，目录和 ZIP 用法相同。查看来源、文件总字节数、权限、配置、工具入口和环境缺项。同名包会与已安装的其他版本中版本号最高的一份比对权限和声明变化。包内容、来源路径、目标目录或对照版本变化时需重新确认。`--allow` 仅确认本次导入，不能授权工作流调用服务。
 
 本地安装只保存工作流内容，不执行工具或安装第三方依赖。目录与 ZIP 共用相同的文件选择和内容摘要。仅保留根清单、入口、显式声明的文件，以及可选的 README.md、LICENSE 和 workflow.lock。额外的模板和技能附件请逐项列入 `resources`。打包前自行检查这些文件是否含有敏感信息。
 
@@ -37,7 +40,7 @@ pnpm dev validate local:video-production@1.1.0
 
 当前上限为 ZIP 64 MiB、展开后 128 MiB、1024 个条目。拒绝链接、路径越界、隐藏文件及常见压缩包扩展名。ZIP 中的源文件放在根目录，打包命令不会覆盖已有文件。
 
-卸载前执行 `pnpm dev uninstall local:video-production@1.1.0 --json` 预览已登记的关联项目。清单不包含未登记的项目。确认后追加 `--allow <planId>`，仅将该版本移到本机 `uninstalled/`，保留项目和产物，仍占用缓存空间。可用 `pnpm dev install <restoreFrom>` 从回执中的目录离线恢复原包。
+卸载前执行 `pnpm dev uninstall local:video-production@1.1.0 --json` 预览已登记的关联项目。清单不包含未登记的项目。确认后追加 `--allow <planId>`，仅将该版本移到本机 `uninstalled/`，保留项目和产物，仍占用缓存空间。可用 `pnpm dev install <restoreFrom>` 预览回执中的目录，确认后附加 `--allow <planId>` 离线恢复原包。
 
 ## 在工作台中继续项目
 

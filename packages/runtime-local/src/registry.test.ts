@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ZipFile } from 'yazl'
 import { packWorkflow } from './archive'
-import { findInstalled, installWorkflow, listWorkflows, openInstalled } from './registry'
+import { findInstalled, installWorkflow, listWorkflows, openInstalled, prepareWorkflow } from './registry'
 
 let dir: string
 const example = 'examples/video-production'
@@ -30,9 +30,13 @@ it('installs identical snapshots from directory and ZIP under concurrent writers
   const packed = await packWorkflow(source, zip)
   expect(packed.files).toEqual(['WORKFLOW.md', 'runwove.yaml', 'skills/writing/SKILL.md'])
   await expect(packWorkflow(source, zip)).rejects.toThrow(/已存在/)
+  const plans = await Promise.all([
+    prepareWorkflow(zip),
+    prepareWorkflow(source),
+  ])
   const installed = await Promise.all([
-    installWorkflow(zip),
-    installWorkflow(source),
+    installWorkflow(zip, plans[0].planId),
+    installWorkflow(source, plans[1].planId),
   ])
   expect(installed.filter(p => p.reused)).toHaveLength(1)
   const pin = await findInstalled('video-production@1.1.0')
@@ -40,11 +44,11 @@ it('installs identical snapshots from directory and ZIP under concurrent writers
   expect(await listWorkflows()).toEqual([pin])
   const original = await openInstalled(pin)
   await writeFile(join(source, 'WORKFLOW.md'), `${await readFile(join(source, 'WORKFLOW.md'), 'utf8')}\nchanged`)
-  await expect(installWorkflow(source)).rejects.toThrow(/不同内容/)
+  await expect(prepareWorkflow(source)).rejects.toThrow(/不同内容/)
   expect(await openInstalled(pin)).toEqual(original)
   const manifest = join(source, 'runwove.yaml')
   await writeFile(manifest, (await readFile(manifest, 'utf8')).replace('1.1.0', '1.2.0'))
-  await installWorkflow(source)
+  await installWorkflow(source, (await prepareWorkflow(source)).planId)
   await expect(findInstalled('video-production')).rejects.toThrow(/指定版本/)
   expect(await openInstalled(pin)).toEqual(original)
   const file = join(original.root, 'WORKFLOW.md')
@@ -88,7 +92,39 @@ it.each([
     bytes.writeUInt32LE(150000000, central + 24)
   }
   await writeFile(path, bytes)
-  await expect(installWorkflow(path)).rejects.toThrow(message)
+  await expect(prepareWorkflow(path)).rejects.toThrow(message)
   expect(await listWorkflows()).toEqual([])
   expect(await readdir(join(dir, 'staging'))).toEqual([])
+})
+
+it('binds installation to the reviewed source, permissions and content without activating it early', async () => {
+  const source = join(dir, 'sample')
+  await cp(example, source, { recursive: true })
+  const plan = await prepareWorkflow(source)
+  expect(plan.installed).toBe(false)
+  expect(plan.permissions.added).toContain('read:user-selected')
+  expect(plan.scriptsExecuted).toBe(false)
+  expect(plan.network).toBe(false)
+  expect(plan.diagnostics.findings.some(f => f.field === 'inputs.topic')).toBe(true)
+  expect(await listWorkflows()).toEqual([])
+  expect(await readdir(join(dir, 'staging'))).toEqual([])
+  await expect(installWorkflow(example, plan.planId)).rejects.toThrow(/计划不匹配/)
+  const file = join(source, 'WORKFLOW.md')
+  const raw = await readFile(file, 'utf8')
+  await writeFile(file, `${raw}\nChanged`)
+  await expect(installWorkflow(source, plan.planId)).rejects.toThrow(/计划不匹配/)
+  expect(await listWorkflows()).toEqual([])
+  await writeFile(file, raw)
+  const first = await installWorkflow(source, plan.planId)
+  expect((await installWorkflow(source, plan.planId)).reused).toBe(true)
+  const manifest = join(source, 'runwove.yaml')
+  const v2 = (await readFile(manifest, 'utf8')).replace('1.1.0', '1.2.0').replace('user-selected', 'other')
+  await writeFile(manifest, v2)
+  const upgrade = await prepareWorkflow(source)
+  expect(upgrade.permissions.previous?.digest).toEqual(first.digest)
+  expect(upgrade.permissions.added).toEqual(['read:other'])
+  expect(upgrade.permissions.removed).toEqual(['read:user-selected'])
+  await writeFile(manifest, v2.replace('other', 'more'))
+  await expect(installWorkflow(source, upgrade.planId)).rejects.toThrow(/计划不匹配/)
+  expect(await listWorkflows()).toEqual([plan.workflow])
 })

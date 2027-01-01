@@ -2,8 +2,9 @@ import type { Action, Installation } from '@runwove/runtime-local'
 import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { artifactImpact, createProject, installWorkflow, listArtifacts, listRuns, readSkill, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
+import { artifactImpact, createProject, listArtifacts, listRuns, readSkill, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { installFixture } from './fixtures'
 
 let dir: string
 let root: string
@@ -14,7 +15,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'runwove-run-'))
   root = join(dir, 'Flash Share')
   vi.stubEnv('RUNWOVE_HOME', join(dir, 'home'))
-  pin = await installWorkflow('examples/video-production')
+  pin = await installFixture()
   await createProject(root)
   current = await startRun(root, pin, {
     inputs: { topic: 'Flash Share' },

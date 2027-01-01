@@ -1,8 +1,9 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { changeMemory, createProject, installWorkflow, listMemory, resolveMemory, startRun, status } from '@runwove/runtime-local'
+import { changeMemory, createProject, listMemory, resolveMemory, startRun, status } from '@runwove/runtime-local'
 import { expect, it, vi } from 'vitest'
+import { installFixture } from './fixtures'
 
 it('keeps notes separate from package instructions, config, project state and siblings', async ({ onTestFinished }) => {
   const home = await mkdtemp(join(tmpdir(), 'runwove-memory-'))
@@ -11,7 +12,7 @@ it('keeps notes separate from package instructions, config, project state and si
     vi.unstubAllEnvs()
     await rm(home, { recursive: true, force: true })
   })
-  const pin = await installWorkflow('examples/video-production')
+  const pin = await installFixture()
   const a = join(home, 'first')
   const b = join(home, 'second')
   for (const path of [a, b]) {

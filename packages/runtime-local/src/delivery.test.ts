@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { openPromise } from 'yauzl'
-import { createProject, installWorkflow, previewBundle, startRun, status, updateRun } from './index'
+import { installFixture } from '../../../test/fixtures'
+import { createProject, previewBundle, startRun, status, updateRun } from './index'
 
 it('archives only approved selections and binds the plan to the current revision', async ({ onTestFinished }) => {
   const dir = await mkdtemp(join(tmpdir(), 'runwove-export-'))
@@ -12,7 +13,7 @@ it('archives only approved selections and binds the plan to the current revision
     vi.unstubAllEnvs()
     await rm(dir, { recursive: true, force: true })
   })
-  const pin = await installWorkflow('examples/video-production')
+  const pin = await installFixture()
   await createProject(dir)
   const options = {
     id: 'project',

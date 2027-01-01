@@ -1,3 +1,5 @@
+import type { HostManifest } from '@runwove/schema'
+import type { Workflow } from './workflow'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -5,6 +7,7 @@ import { join, resolve } from 'node:path'
 import process from 'node:process'
 import semver from 'semver'
 import { extractZip, snapshot } from './archive'
+import { diagnose } from './doctor'
 import { fileInfo, loadWorkflow, localFile, relativePath } from './workflow'
 
 export function localHome() {
@@ -69,7 +72,71 @@ export async function findInstalled(id: string) {
   return matches[0]!
 }
 
-export async function installWorkflow(source: string) {
+function permissions(manifest: HostManifest) {
+  const p = manifest.permissions
+  const entries = {
+    read: p?.filesystem?.read,
+    write: p?.filesystem?.write,
+    capabilities: p?.capabilities,
+    tools: p?.tools,
+    providers: p?.providers,
+  }
+  return Object.entries(entries).flatMap(([type, names]) => (names ?? []).map(name => `${type}:${name}`)).sort()
+}
+
+async function compareInstalled(pin: Installation, manifest: HostManifest) {
+  const base = join(localHome(), 'packages', 'local', pin.name)
+  const versions = await directories(base)
+  const installed = versions.includes(pin.version)
+  if (installed) {
+    if (!(await directories(location(pin.name, pin.version))).includes(pin.digest))
+      throw new Error(`${pin.name}@${pin.version} 已存在不同内容，请修改版本`)
+    await openInstalled(pin)
+  }
+  const other = versions.filter(v => v !== pin.version && semver.valid(v)).sort(semver.rcompare)[0]
+  const requested = permissions(manifest)
+  if (!other) {
+    return {
+      installed,
+      requested,
+      added: requested,
+      removed: [],
+    }
+  }
+  const [digest] = await directories(location(pin.name, other))
+  if (!digest)
+    throw new Error('无法读取已安装的对照版本')
+  const previous = { name: pin.name, version: other, digest }
+  const original = (await openInstalled(previous)).manifest
+  const before = new Set(permissions(original))
+  const after = new Set(requested)
+  return {
+    installed,
+    previous,
+    changedSections: ([
+      'environment',
+      'dependencies',
+      'requires',
+      'tools',
+      'config',
+      'inputs',
+    ] as const)
+      .filter(key => JSON.stringify(original[key]) !== JSON.stringify(manifest[key])),
+    requested,
+    added: requested.filter(key => !before.has(key)),
+    removed: [...before].filter(key => !after.has(key)),
+  }
+}
+
+interface Staged {
+  workflow: Workflow
+  pin: Installation
+  summary: Awaited<ReturnType<typeof snapshot>>
+  temp: string
+  bundle: string
+}
+
+async function withStaged<T>(source: string, visit: (staged: Staged) => Promise<T>) {
   const staging = join(localHome(), 'staging')
   await mkdir(staging, { recursive: true, mode: 0o700 })
   const temp = await mkdtemp(join(staging, 'pkg-'))
@@ -83,10 +150,81 @@ export async function installWorkflow(source: string) {
     const workflow = await loadWorkflow(input)
     const bundle = join(temp, 'bundle')
     const summary = await snapshot(workflow, bundle)
-    const { manifest } = await loadWorkflow(bundle)
+    const stagedWorkflow = await loadWorkflow(bundle)
+    const { manifest } = stagedWorkflow
     const version = manifest.version ?? `0.0.0-local.h${summary.digest.slice(0, 12)}`
     const pin = { name: manifest.name, version, digest: summary.digest }
-    const destination = location(pin.name, version)
+    return await visit({
+      pin,
+      summary,
+      temp,
+      bundle,
+      workflow: stagedWorkflow,
+    })
+  }
+  finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+}
+
+async function planInstall(source: string, { pin, summary, workflow }: Staged) {
+  const { manifest } = workflow
+  const { installed, ...changes } = await compareInstalled(pin, manifest)
+  const plan = {
+    operation: 'install',
+    source: resolve(source),
+    destination: location(pin.name, pin.version),
+    workflow: pin,
+    files: summary.files,
+    bytes: summary.bytes,
+    author: manifest.author,
+    license: manifest.license,
+    permissions: changes,
+    environment: manifest.environment,
+    dependencies: manifest.dependencies,
+    capabilities: manifest.requires?.capabilities,
+    tools: manifest.tools,
+    config: Object.entries(manifest.config ?? {}).map(([key, field]) => ({
+      key,
+      title: field.title,
+      type: field.type,
+      scope: field.scope,
+      required: field.required,
+      requiredWhen: field.requiredWhen,
+    })),
+    scriptsExecuted: false,
+    network: false,
+  }
+  // Repeating the same approved import is safe, including after a lost receipt.
+  const planId = createHash('sha256').update(JSON.stringify(plan)).digest('hex')
+  return {
+    ...plan,
+    installed,
+    planId,
+  }
+}
+
+export async function prepareWorkflow(source: string) {
+  return withStaged(source, async staged => ({
+    ...await planInstall(source, staged),
+    diagnostics: await diagnose(staged.workflow),
+  }))
+}
+
+export async function installWorkflow(source: string, allow: string) {
+  return withStaged(source, async (staged) => {
+    const plan = await planInstall(source, staged)
+    if (plan.planId !== allow)
+      throw new Error('安装计划不匹配，请重新预览并确认')
+    const { pin, summary, temp, bundle } = staged
+    if (plan.installed) {
+      return {
+        ...pin,
+        ...summary,
+        reused: true,
+      }
+    }
+    const destination = plan.destination
     const release = join(temp, 'release')
     await mkdir(release)
     await rename(bundle, join(release, pin.digest))
@@ -99,7 +237,7 @@ export async function installWorkflow(source: string) {
       if (!(await fileInfo(destination))?.isDirectory())
         throw error
       if (!(await directories(destination)).includes(pin.digest))
-        throw new Error(`${pin.name}@${version} 已存在不同内容，请修改版本`)
+        throw new Error(`${pin.name}@${pin.version} 已存在不同内容，请修改版本`)
       await openInstalled(pin)
       return {
         ...pin,
@@ -112,10 +250,7 @@ export async function installWorkflow(source: string) {
       ...summary,
       reused: false,
     }
-  }
-  finally {
-    await rm(temp, { recursive: true, force: true })
-  }
+  })
 }
 
 export async function uninstallWorkflow(id: string, allow?: string) {

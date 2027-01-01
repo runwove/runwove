@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util'
 
 const help = `Runwove · 本地工作流
 
-  runwove install <目录或 ZIP>          校验并安装本地工作流
+  runwove install <目录或 ZIP>          预览安装，确认后附加 --allow 计划ID
   runwove uninstall <名称@版本>         预览卸载，确认后附加 --allow 计划ID
   runwove list                          列出已安装工作流
   runwove pack <目录> --output <文件>   打包工作流 ZIP
@@ -18,7 +18,7 @@ const help = `Runwove · 本地工作流
   runwove artifact list [--run ID]      列出运行中的产物修订
   runwove artifact show <ID> --at N     读快照，可加 --run ID 或 --output 文件名
   runwove artifact impact <ID>          预览改稿对已审产物的影响
-  runwove run <目录或 local:名称>       在项目中新建运行
+  runwove run <local:名称@版本>         在项目中新建运行
   runwove status [目录] [--verify]      查看当前任务，可校验产物
   runwove skill <别名>                  读取当前工作流的技能
   runwove stage <阶段>                  切换工作阶段
@@ -169,9 +169,11 @@ async function main() {
   if (command === 'uninstall' && positionals.length === 2)
     return print(await local.uninstallWorkflow(source.replace(/^local:/, ''), values.allow))
   if (command === 'run' && positionals.length === 2) {
+    if (!source.startsWith('local:') && !values.allow)
+      throw new Error('请先使用 install 预览安装计划，确认后指定 --allow，或选择已安装的 local:名称@版本')
     const pin = source.startsWith('local:')
       ? await local.findInstalled(source.slice(6))
-      : await local.installWorkflow(source)
+      : await local.installWorkflow(source, values.allow!)
     return print(await local.startRun(project, pin, { ...options, stage: values.stage }))
   }
   if (command === 'status' && positionals.length <= 2)
@@ -210,7 +212,9 @@ async function main() {
   if (command === 'install') {
     if (!positionals[1])
       throw new Error('请提供目录或 ZIP')
-    const result = await local.installWorkflow(source)
+    if (!values.allow)
+      return print(await local.prepareWorkflow(source))
+    const result = await local.installWorkflow(source, values.allow)
     console.log(values.json
       ? JSON.stringify(result)
       : `${result.reused ? '复用' : '已安装'} ${result.name}@${result.version} · ${result.files.length} 个文件`)

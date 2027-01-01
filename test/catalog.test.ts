@@ -1,8 +1,9 @@
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createProject, indexProject, installWorkflow, listProjects, listWorkflows, startRun, status, uninstallWorkflow } from '@runwove/runtime-local'
+import { createProject, indexProject, listProjects, listWorkflows, startRun, status, uninstallWorkflow } from '@runwove/runtime-local'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { installFixture } from './fixtures'
 
 let root: string
 let home: string
@@ -20,7 +21,7 @@ beforeEach(async () => {
 it('finds all namesakes and reindexes a moved project without restarting it', async () => {
   const a = await createProject(join(root, 'a', '第 1 期'))
   const b = await createProject(join(root, 'b', '第 1 期'))
-  const pin = await installWorkflow('examples/video-production')
+  const pin = await installFixture()
   const run = await startRun(a.root, pin, {
     inputs: { topic: 'private-topic' },
   })
@@ -44,7 +45,7 @@ it('finds all namesakes and reindexes a moved project without restarting it', as
 })
 
 it('preserves a committed run when the optional index is unavailable', async () => {
-  const pin = await installWorkflow('examples/video-production')
+  const pin = await installFixture()
   await writeFile(join(home, 'runs'), 'unavailable')
   const project = await createProject(join(root, 'demo'))
   expect(project.warning).toContain('project index')
@@ -54,7 +55,7 @@ it('preserves a committed run when the optional index is unavailable', async () 
 })
 
 it('previews affected projects and restores the same run after an offline reinstall', async () => {
-  const pin = await installWorkflow('examples/video-production')
+  const pin = await installFixture()
   const id = `${pin.name}@${pin.version}`
   const first = await uninstallWorkflow(id)
   expect(first.projects).toEqual([])
@@ -72,7 +73,7 @@ it('previews affected projects and restores the same run after an offline reinst
   await expect(status(project.root)).rejects.toThrow(/恢复原包/)
   if (!result.removed)
     throw new Error('Missing recovery path')
-  expect((await installWorkflow(result.restoreFrom)).digest).toEqual(pin.digest)
+  expect((await installFixture(result.restoreFrom)).digest).toEqual(pin.digest)
   await expect(uninstallWorkflow(id, plan.planId)).rejects.toThrow(/重新预览/)
   expect(await status(project.root)).toEqual(run)
 })
