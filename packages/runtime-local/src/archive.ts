@@ -12,7 +12,7 @@ import { fileInfo, loadWorkflow, localFile, relativePath } from './workflow'
 
 const limits = { files: 1024, bytes: 128 * 1024 * 1024, archive: 64 * 1024 * 1024 }
 
-function packagePath(raw: string) {
+export function packagePath(raw: string) {
   const path = relativePath(raw)
   const parts = path.split('/')
   if (parts.length > 24 || path.length > 512
@@ -127,6 +127,17 @@ export async function snapshot(workflow: Workflow, destination?: string) {
   }
 }
 
+export async function writeZip(archive: string, files: { path: string, source: string }[]) {
+  const zip = new ZipFile()
+  const writer = createWriteStream(archive, { flags: 'wx', mode: 0o600 })
+  zip.on('error', err => writer.destroy(err))
+  for (const file of files)
+    zip.addFile(file.source, file.path)
+  const finished = pipeline(zip.outputStream, writer)
+  zip.end()
+  await finished
+}
+
 export async function packWorkflow(source: string, output: string) {
   const workflow = await loadWorkflow(source)
   const path = resolve(output)
@@ -135,14 +146,10 @@ export async function packWorkflow(source: string, output: string) {
     const bundle = join(temp, 'files')
     const summary = await snapshot(workflow, bundle)
     const archive = join(temp, 'workflow.zip')
-    const zip = new ZipFile()
-    const writer = createWriteStream(archive, { flags: 'wx' })
-    zip.on('error', err => writer.destroy(err))
-    for (const name of summary.files)
-      zip.addFile(join(bundle, name), name)
-    const finished = pipeline(zip.outputStream, writer)
-    zip.end()
-    await finished
+    await writeZip(archive, summary.files.map(path => ({
+      path,
+      source: join(bundle, path),
+    })))
     if ((await stat(archive)).size > limits.archive)
       throw new Error('ZIP 超过 64 MiB')
     if (await fileInfo(path))

@@ -95,14 +95,21 @@ try {
   ], { cwd: project, encoding: 'utf8' })
   assert.equal(Number(duration), 2)
   review('final', 'final.mp4')
-  execFileSync('zip', [
-    '-q',
-    'project.zip',
-    'script.md',
-    'board.md',
-    'final.mp4',
-  ], { cwd: project })
-  review('project', 'project.zip')
+  const bundleArgs = [
+    'bundle',
+    'project',
+    '--from',
+    'script',
+    '--from',
+    'storyboard',
+    '--from',
+    'final',
+  ]
+  const plan = cli(...bundleArgs)
+  assert.deepEqual(plan.files.map((file: { id: string }) => file.id), ['script', 'storyboard', 'final'])
+  act(...bundleArgs, '--allow', plan.planId)
+  assert.equal(state.pending.path, plan.output)
+  act('approve')
   act('finish')
   assert.equal(state.status, 'completed')
   assert.equal(state.artifacts.length, 5)

@@ -35,7 +35,7 @@ it('installs identical snapshots from directory and ZIP under concurrent writers
     installWorkflow(source),
   ])
   expect(installed.filter(p => p.reused)).toHaveLength(1)
-  const pin = await findInstalled('video-production@1.0.0')
+  const pin = await findInstalled('video-production@1.1.0')
   expect(pin.digest).toBe(packed.digest)
   expect(await listWorkflows()).toEqual([pin])
   const original = await openInstalled(pin)
@@ -43,7 +43,7 @@ it('installs identical snapshots from directory and ZIP under concurrent writers
   await expect(installWorkflow(source)).rejects.toThrow(/不同内容/)
   expect(await openInstalled(pin)).toEqual(original)
   const manifest = join(source, 'runwove.yaml')
-  await writeFile(manifest, (await readFile(manifest, 'utf8')).replace('1.0.0', '1.1.0'))
+  await writeFile(manifest, (await readFile(manifest, 'utf8')).replace('1.1.0', '1.2.0'))
   await installWorkflow(source)
   await expect(findInstalled('video-production')).rejects.toThrow(/指定版本/)
   expect(await openInstalled(pin)).toEqual(original)

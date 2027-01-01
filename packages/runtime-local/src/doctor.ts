@@ -6,6 +6,7 @@ import { delimiter, isAbsolute, join } from 'node:path'
 import process from 'node:process'
 import { checkValue, isPrivate } from '@runwove/schema'
 import semver from 'semver'
+import { resolveCapability } from './capabilities'
 
 export interface Options {
   stage?: string
@@ -108,15 +109,21 @@ export async function diagnose({ manifest: m, stages }: Workflow, options: Optio
   }
   if (m.dependencies?.packages)
     report('dependencies.packages', '尚不支持准备第三方依赖环境')
+  const bindings: Record<string, string> = Object.create(null)
   for (const [alias, cap] of Object.entries(m.requires?.capabilities ?? {})) {
     if (cap.requiredWhen && !meets(cap.requiredWhen))
       continue
-    report(`requires.capabilities.${alias}`, `尚未绑定 ${cap.capability ?? alias} ${cap.version} ${cap.features?.join(', ') ?? ''}`.trim(), cap.stage)
+    const binding = resolveCapability(m, alias)
+    if (binding.tool)
+      bindings[alias] = binding.tool
+    else
+      report(`requires.capabilities.${alias}`, binding.reason!, cap.stage)
   }
   return {
     name: m.name,
     stage,
     ready: !findings.some(item => item.severity === 'blocking'),
     findings,
+    bindings,
   }
 }

@@ -17,6 +17,7 @@ const help = `Runwove · 本地工作流
   runwove stage <阶段>                  切换工作阶段
   runwove configure                     补充 --input 或 --config
   runwove submit <产物ID> <相对路径>    登记产物，可重复 --from 上游ID
+  runwove bundle <产物ID> --from ID    预览归档，确认后附加 --allow 计划ID
   runwove approve | reject <意见>      确认或退回当前待审版本
   runwove pause | resume | cancel | finish
   runwove memory list | resolve         读取单一范围或合并偏好
@@ -102,6 +103,7 @@ async function main() {
       request: { type: 'string' },
       revision: { type: 'string' },
       verify: { type: 'boolean' },
+      allow: { type: 'string' },
       from: { type: 'string', multiple: true },
       config: { type: 'string', multiple: true },
       input: { type: 'string', multiple: true },
@@ -154,7 +156,16 @@ async function main() {
     'install',
     'pack',
   ].includes(command)) {
-    const action = actionFor(command, positionals.slice(1), options, values.from)
+    const bundle = { id: source, from: values.from ?? [] }
+    if (command === 'bundle') {
+      if (positionals.length !== 2)
+        throw new Error('请指定归档产物 ID')
+      if (!values.allow)
+        return print(await local.previewBundle(project, bundle))
+    }
+    const action: Action = command === 'bundle'
+      ? { type: 'bundle', ...bundle, allow: values.allow! }
+      : actionFor(command, positionals.slice(1), options, values.from)
     const revision = Number(values.revision)
     if (!Number.isSafeInteger(revision) || revision < 1 || !values.request)
       throw new Error('先读取 status，再指定 --revision 和 --request')

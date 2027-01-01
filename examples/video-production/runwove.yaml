@@ -1,7 +1,7 @@
 schemaVersion: 1
 kind: workflow
 name: video-production
-version: 1.0.0
+version: 1.1.0
 title: 视频制作
 description: 根据主题写稿、分镜，按需试音，审阅后交付短视频
 runtime:
@@ -16,6 +16,9 @@ skills:
   writing: ./skills/writing/SKILL.md
 requires:
   capabilities:
+    archive.create:
+      version: ^1.0.0
+      stage: render
     speech.synthesize:
       version: ^1.0.0
       features: [custom-voice, word-timestamps]
@@ -51,7 +54,7 @@ permissions:
   filesystem:
     read: [project, user-selected]
     write: [project]
-  capabilities: [speech.synthesize]
+  capabilities: [speech.synthesize, archive.create]
 artifacts:
   script: { type: markdown, title: 口播稿, stage: script }
   storyboard: { type: markdown, title: 分镜, stage: storyboard }

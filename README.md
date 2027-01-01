@@ -24,7 +24,7 @@ pnpm dev pack examples/video-production --output video.zip
 pnpm dev install video.zip
 pnpm dev install examples/video-production
 pnpm dev list
-pnpm dev validate local:video-production@1.0.0
+pnpm dev validate local:video-production@1.1.0
 ```
 
 本地安装只保存工作流内容，不执行工具或安装第三方依赖。目录与 ZIP 共用相同的文件选择和内容摘要。仅保留根清单、入口、显式声明的文件，以及可选的 README.md、LICENSE 和 workflow.lock。额外的模板和技能附件请逐项列入 `resources`。打包前自行检查这些文件是否含有敏感信息。
@@ -53,9 +53,19 @@ pnpm dev submit script 文稿.md --project ./demo --revision "$REV" --request "$
 - 登记时用 `--from script` 指明已确认的上游产物，可重复传入。未指定时依赖当前全部已确认产物。修订稿件后受影响的产物会标为 `stale`。
 - `pause` 暂停，`resume` 重新核对项目文件并恢复，`cancel` 取消后续操作。`finish` 核对必需产物与审核状态。已结束的运行会在下次启动时归档。
 
+### 受控归档
+
+视频样例的 render 阶段声明了 `archive.create`。在审阅文稿、分镜和成片后，先预览准备交付的 ZIP。
+
+```sh
+pnpm dev bundle project --from script --from storyboard --from final --project ./demo --json
+```
+
+核对文件列表和授权范围后，向同一条命令追加 `--allow <planId> --revision <revision> --request <requestId>`。本地工具只读取计划中的已审快照，不执行工作流脚本。生成的 ZIP 也须审阅。计划 ID 用来检验选择是否一致，不能代替用户授权。
+
 项目目录中的 `.runwove/` 保存运行状态与产物快照，可能包含私人资料，请勿随工作流发布。普通输入和配置明文存储。当前原型不接收凭据。运行时负责登记工作台产生的文件，资源包里的脚本不会自动执行。
 
-构建后执行 `pnpm smoke:video` 可用临时目录测试无配音交付流程。测试依赖 FFmpeg（含 drawtext 和 mpeg4）、FFprobe 和 zip，由测试脚本创建 2 秒标题卡、模拟审阅并校验导出文件，完成后清理。
+构建后执行 `pnpm smoke:video` 可用临时目录测试无配音交付流程。测试依赖 FFmpeg（含 drawtext 和 mpeg4） 和 FFprobe，由测试脚本创建 2 秒标题卡、模拟审阅并校验导出文件，完成后清理。
 
 ## 管理创作偏好
 

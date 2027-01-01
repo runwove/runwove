@@ -45,8 +45,11 @@ function projectPath(path: string) {
 }
 
 export async function currentDigest(ctx: Project, path: string) {
+  return fileDigest(await localFile(ctx.root, projectPath(path)))
+}
+
+export async function fileDigest(file: string) {
   const hash = createHash('sha256')
-  const file = await localFile(ctx.root, projectPath(path))
   for await (const chunk of createReadStream(file))
     hash.update(chunk)
   return hash.digest('hex')
@@ -113,7 +116,8 @@ export async function submit(ctx: Project, run: Run, manifest: HostManifest, id:
     catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST')
         throw err
-      await localFile(ctx.meta, `objects/${digest}`)
+      if (await fileDigest(await localFile(ctx.meta, `objects/${digest}`)) !== digest)
+        throw new Error('历史产物快照已损坏')
     }
     run.artifacts.push({
       id,

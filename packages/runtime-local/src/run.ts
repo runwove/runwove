@@ -1,3 +1,4 @@
+import type { Bundle } from './delivery'
 import type { Options } from './doctor'
 import type { Project, Run } from './project'
 import type { Installation } from './registry'
@@ -5,6 +6,7 @@ import type { Workflow } from './workflow'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { changedFiles, currentArtifacts, currentDigest, invalidate, submit } from './artifacts'
+import { bundle, planArchive } from './delivery'
 import { diagnose, resolveValues } from './doctor'
 import { mutate, openProject, readRun } from './project'
 import { openInstalled } from './registry'
@@ -12,6 +14,7 @@ import { localFile } from './workflow'
 
 export type Action =
   | { type: 'submit', id: string, path: string, from?: string[] }
+  | ({ type: 'bundle', allow: string } & Bundle)
   | { type: 'approve' }
   | { type: 'reject', feedback: string }
   | { type: 'configure', options: Options }
@@ -61,6 +64,7 @@ async function describe(ctx: Project, run: Run, workflow: Workflow, verify: bool
     inputs: run.inputs,
     config: run.config,
     findings: report.findings,
+    bindings: report.bindings,
     modified: modified.map(a => a.id),
     pending,
     feedback: run.feedback,
@@ -132,6 +136,12 @@ export async function readSkill(project: string, name: string) {
   if (!path || !Object.hasOwn(workflow.manifest.skills ?? {}, name))
     throw new Error('工作流未声明此技能')
   return readFile(await localFile(workflow.root, path, 256 * 1024), 'utf8')
+}
+
+export async function previewBundle(project: string, options: Bundle) {
+  const ctx = await openProject(project)
+  const run = await activeRun(ctx)
+  return planArchive(run, await openInstalled(run.workflow), options)
 }
 
 async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action) {
@@ -207,6 +217,8 @@ async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action)
   }
   if (!(await diagnose(workflow, run)).ready)
     throw new Error('当前阶段有阻塞项，请查看 status')
+  if (action.type === 'bundle')
+    return bundle(ctx, run, workflow, action)
   if (action.type === 'submit') {
     await submit(ctx, run, workflow.manifest, action.id, action.path, action.from)
     delete run.feedback
