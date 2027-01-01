@@ -7,6 +7,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { changedFiles, currentArtifacts, currentDigest, invalidate, submit } from './artifacts'
 import { bundle, planArchive } from './delivery'
+import { trackProject } from './discovery'
 import { diagnose, resolveValues } from './doctor'
 import { mutate, openProject, readRun } from './project'
 import { openInstalled } from './registry'
@@ -112,7 +113,10 @@ export async function startRun(project: string, workflow: Installation, options:
       receipts: [],
     }
   })
-  return describe(ctx, run, loaded, false)
+  return {
+    ...await describe(ctx, run, loaded, false),
+    ...await trackProject(ctx, workflow.digest),
+  }
 }
 
 async function activeRun(ctx: Project) {

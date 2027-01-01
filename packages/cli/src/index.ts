@@ -5,12 +5,15 @@ import { parseArgs } from 'node:util'
 const help = `Runwove · 本地工作流
 
   runwove install <目录或 ZIP>          校验并安装本地工作流
+  runwove uninstall <名称@版本>         预览卸载，确认后附加 --allow 计划ID
   runwove list                          列出已安装工作流
   runwove pack <目录> --output <文件>   打包工作流 ZIP
   runwove validate [目录或 runwove.yaml]  校验 Host 清单与文件引用
   runwove doctor [目录] [--stage ID]    检查当前阶段和后续缺项
 
   runwove project create <目录>         建立本地项目
+  runwove project list [名称或 ID]      查找已登记的项目
+  runwove project index <目录>          重新登记已存在的项目
   runwove run <目录或 local:名称>       在项目中新建运行
   runwove status [目录] [--verify]      查看当前任务，可校验产物
   runwove skill <别名>                  读取当前工作流的技能
@@ -139,6 +142,12 @@ async function main() {
   }
   if (command === 'project' && source === 'create' && positionals.length === 3)
     return print(await local.createProject(positionals[2]!))
+  if (command === 'project' && source === 'index' && positionals.length === 3)
+    return print(await local.indexProject(positionals[2]!))
+  if (command === 'project' && source === 'list' && positionals.length <= 3)
+    return print(await local.listProjects(positionals[2]))
+  if (command === 'uninstall' && positionals.length === 2)
+    return print(await local.uninstallWorkflow(source.replace(/^local:/, ''), values.allow))
   if (command === 'run' && positionals.length === 2) {
     const pin = source.startsWith('local:')
       ? await local.findInstalled(source.slice(6))

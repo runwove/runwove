@@ -33,14 +33,21 @@ pnpm dev validate local:video-production@1.1.0
 
 当前上限为 ZIP 64 MiB、展开后 128 MiB、1024 个条目。拒绝链接、路径越界、隐藏文件及常见压缩包扩展名。ZIP 中的源文件放在根目录，打包命令不会覆盖已有文件。
 
+卸载前执行 `pnpm dev uninstall local:video-production@1.1.0 --json` 预览已登记的关联项目。清单不包含未登记的项目。确认后追加 `--allow <planId>`，仅将该版本移到本机 `uninstalled/`，保留项目和产物，仍占用缓存空间。可用 `pnpm dev install <restoreFrom>` 从回执中的目录离线恢复原包。
+
 ## 在工作台中继续项目
 
 ```sh
 pnpm dev project create ./demo
 pnpm dev run local:video-production --project ./demo --input topic="Flash Share" --config voiceMode=none --json
 pnpm dev skill writing --project ./demo --json
+pnpm dev project list demo --json
 pnpm dev status ./demo --verify --json
 ```
+
+新建项目和启动运行时自动登记本机索引。用 `project list [名称或项目ID]` 精确查找，遇到同名项目要核对路径和 ID。`available` 表示原目录的项目身份仍匹配，实际运行与产物以 `status --verify` 为准。迁移、索引丢失或收到索引警告时，可运行 `pnpm dev project index ./demo` 重新登记，无需重启任务。
+
+SQLite 索引位于 Runwove 本机目录的 `runs/projects.sqlite`，仅记录路径、项目 ID、标题和工作流摘要。日常阶段切换和产物审批不依赖该库。
 
 将工作台写好的稿件存成 `demo/文稿.md`。提交时使用最新结果里的 `revision` 和 `requestId`，以下以变量表示。收到回执后用返回的新值进行下一次操作。
 

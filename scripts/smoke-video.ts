@@ -48,6 +48,9 @@ try {
   review('storyboard', 'board.md')
   const runId = state.runId
   act('pause')
+  const [found] = cli('project', 'list', 'demo')
+  assert.equal(found.projectId, state.projectId)
+  assert.equal(found.available, true)
   state = cli('status', '--verify')
   assert.equal(state.status, 'paused')
   act('resume')

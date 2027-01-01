@@ -1,10 +1,11 @@
+import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import semver from 'semver'
 import { extractZip, snapshot } from './archive'
-import { fileInfo, loadWorkflow, relativePath } from './workflow'
+import { fileInfo, loadWorkflow, localFile, relativePath } from './workflow'
 
 export function localHome() {
   return resolve(process.env.RUNWOVE_HOME || join(homedir(), '.runwove'))
@@ -51,6 +52,8 @@ export async function openInstalled(pin: Installation) {
   if (!/^[a-f0-9]{64}$/.test(pin.digest))
     throw new Error('包摘要无效')
   const root = join(location(pin.name, pin.version), pin.digest)
+  if (!(await fileInfo(root))?.isDirectory())
+    throw new Error(`请用 install 恢复原包 ${pin.name}@${pin.version}（摘要 ${pin.digest}）`)
   const workflow = await loadWorkflow(root)
   if ((await snapshot(workflow)).digest !== pin.digest)
     throw new Error('本地包已改变，请恢复原版本')
@@ -112,5 +115,37 @@ export async function installWorkflow(source: string) {
   }
   finally {
     await rm(temp, { recursive: true, force: true })
+  }
+}
+
+export async function uninstallWorkflow(id: string, allow?: string) {
+  const pin = await findInstalled(id)
+  const { listProjects } = await import('./catalog')
+  const projects = await listProjects({ digest: pin.digest })
+  const directory = location(pin.name, pin.version)
+  const install = await lstat(directory, { bigint: true })
+  const plan = {
+    workflow: pin,
+    projects,
+    operation: 'uninstall',
+    installationId: `${install.ino}-${install.ctimeNs}`,
+  }
+  const planId = createHash('sha256').update(JSON.stringify(plan)).digest('hex')
+  if (!allow)
+    return { ...plan, planId, removed: false as const }
+  if (allow !== planId)
+    throw new Error('卸载计划不匹配，请重新预览并确认')
+
+  // Only detach this version. Retained snapshots can be installed again offline.
+  const parent = join(localHome(), 'uninstalled')
+  await mkdir(parent, { recursive: true, mode: 0o700 })
+  const target = join(parent, randomUUID())
+  await localFile(localHome(), `packages/local/${pin.name}/${pin.version}/${pin.digest}/runwove.yaml`)
+  await rename(directory, target)
+  return {
+    ...plan,
+    planId,
+    removed: true as const,
+    restoreFrom: join(target, pin.digest),
   }
 }

@@ -7,6 +7,7 @@ import { Type as T } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
 import lockfile from 'proper-lockfile'
 import { parse, stringify } from 'yaml'
+import { trackProject } from './discovery'
 import { fileInfo, localFile } from './workflow'
 
 const uuid = T.String({ pattern: '^[a-f0-9-]{36}$' })
@@ -92,7 +93,11 @@ export async function createProject(path: string) {
     await mkdir(join(temp, 'objects'))
     await mkdir(join(temp, 'history'))
     await rename(temp, meta)
-    return { root, ...info }
+    return {
+      root,
+      ...info,
+      ...await trackProject({ root, ...info }),
+    }
   }
   finally {
     await rm(temp, { force: true, recursive: true })
