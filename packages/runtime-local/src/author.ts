@@ -19,13 +19,20 @@ const instructions = `# 从主题到短文
 用户确认后交付本机路径。如果主题或结构改变，先确认提纲的修改范围。
 `
 
+export function workflowName(path: string, name?: string) {
+  const slug = basename(path).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80).replace(/^-|-$/g, '')
+  const id = name ?? (slug || 'my-workflow')
+  if (!/^[a-z0-9][a-z0-9._-]{0,79}$/.test(id))
+    throw new Error('工作流名称须以小写字母或数字开头，仅支持小写字母、数字、点、下划线和短横线，最多 80 个字符')
+  return id
+}
+
 export async function initWorkflow(target: string, name?: string) {
   const path = resolve(target)
-  const slug = basename(path).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 80).replace(/^-|-$/g, '')
   const manifest: HostManifest = {
     schemaVersion: 1,
     kind: 'workflow',
-    name: name ?? (slug || 'my-workflow'),
+    name: workflowName(path, name),
     version: '0.1.0',
     title: '主题短文',
     description: '先确认提纲，再交付短文',
@@ -57,8 +64,6 @@ export async function initWorkflow(target: string, name?: string) {
       article: { type: 'file', artifact: 'article' },
     },
   }
-  if (!/^[a-z0-9][a-z0-9._-]{0,79}$/.test(manifest.name))
-    throw new Error('工作流名称须以小写字母或数字开头，仅支持小写字母、数字、点、下划线和短横线，最多 80 个字符')
   await mkdir(path, { recursive: true })
   const root = await realpath(path)
   if (await fileInfo(join(root, '.runwove', 'project.yaml')))

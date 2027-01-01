@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -94,6 +94,53 @@ async function debug() {
   }
 }
 
+async function importExisting() {
+  const input = join(dir, '旧工程')
+  const output = join(dir, '咖啡 制作')
+  const marker = join(input, 'executed')
+  await mkdir(join(input, '.agents/skills/outline'), { recursive: true })
+  await mkdir(join(input, 'scripts'))
+  await writeFile(join(input, 'package.json'), JSON.stringify({
+    scripts: { postinstall: 'node scripts/main.mjs' },
+    engines: { node: '>=24' },
+  }))
+  const secret = 'private-sample-do-not-copy'
+  await writeFile(join(input, '.agents/skills/outline/SKILL.md'), secret)
+  await writeFile(join(input, 'preview.mp4'), secret)
+  await writeFile(join(input, 'scripts/main.mjs'), `import {writeFileSync} from 'node:fs'
+writeFileSync(${JSON.stringify(marker)}, process.env.SPEECH_KEY || '${secret}')`)
+  const args = [
+    'import',
+    input,
+    '--output',
+    output,
+    '--name',
+    'coffee',
+  ]
+  const plan = cli(...args)
+  assert.equal(plan.saved, false)
+  assert.deepEqual(plan.found.fields, ['SPEECH_KEY'])
+  assert.ok(!JSON.stringify(plan).includes(secret))
+  await assert.rejects(stat(output), { code: 'ENOENT' })
+  const saved = cli(...args, '--allow', plan.planId)
+  assert.equal(saved.saved, true)
+  assert.deepEqual(saved.files, plan.files)
+  await writeFile(join(output, 'skills/outline/SKILL.md'), '按起因、经过和结果规划短片。')
+  assert.deepEqual(cli('validate', output).stages, ['plan', 'deliver'])
+  assert.ok(cli('dev', output, '--once', '--input', 'goal=咖啡').diagnostics.ready)
+  const archive = join(dir, 'coffee.zip')
+  const packed = cli('pack', output, '--output', archive)
+  assert.deepEqual(packed.files, ['WORKFLOW.md', 'runwove.yaml', 'skills/outline/SKILL.md'])
+  cli('install', archive, '--allow', cli('install', archive).planId)
+  const project = join(dir, 'project')
+  cli('project', 'create', project)
+  const run = cli('run', 'local:coffee', '--project', project, '--input', 'goal=咖啡')
+  assert.equal(run.workflow.digest, packed.digest)
+  assert.equal(run.stageId, 'plan')
+  assert.match(cli('skill', 'outline', '--project', project).content, /规划短片/)
+  await assert.rejects(stat(marker), { code: 'ENOENT' })
+}
+
 try {
   cli('init', source)
   const report = cli('dev', source, '--once', '--input', 'topic=主题')
@@ -127,7 +174,8 @@ try {
   act('finish')
   assert.equal(run.status, 'completed')
   assert.equal(run.artifacts.length, 2)
-  console.log('Author smoke passed: init, live diagnostics, MCP, isolated install and delivery.')
+  await importExisting()
+  console.log('Author smoke passed: import, init, live diagnostics, MCP, isolated install and delivery.')
 }
 finally {
   await rm(dir, { recursive: true, force: true })

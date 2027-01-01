@@ -8,6 +8,7 @@ const help = `Runwove · 本地工作流
   runwove [--port 端口]                打开本机设置与辅助工具
   runwove setup [--source 技能目录]    为当前用户安装 Runwove Skill，默认从 GitHub 获取固定版本
   runwove view <ID> [--no-open]       临时打开当前阶段的交互界面
+  runwove import [工程] [--output 新目录]  预览工作流草稿，确认后附加 --allow 计划ID
   runwove init [目录] [--name 名称]     创建 Host 工作流模板
   runwove dev [目录] [--once]          打开调试工作台，或检查一次后退出
   runwove mcp [--project 目录]          启动本地 MCP 服务，可用 --source 指定待导入包
@@ -240,6 +241,35 @@ async function main() {
   }
   if (values['no-open'])
     throw new Error('--no-open 仅用于 view 或 provider add')
+  if (command === 'import') {
+    const allowed = ['json', 'output', 'name', 'allow']
+    if (positionals.length > 2 || values.output === '' || values.allow === '' || Object.keys(values).some(key => !allowed.includes(key)))
+      throw new Error('用法 runwove import [工程目录] [--output 新目录] [--name 名称] [--allow 计划ID] [--json]')
+    const { importWorkflow } = await import('@runwove/runtime-local')
+    const result = await importWorkflow(source, { name: values.name, output: values.output, allow: values.allow })
+    if (values.json) {
+      console.log(JSON.stringify(result))
+      return
+    }
+    if (result.saved) {
+      console.log(`已生成工作流草稿 · ${result.destination}\n请编辑阶段、技能和配置，再用 runwove dev 调试。`)
+      return
+    }
+    const { documents, packageScripts, scripts, warnings } = result.found
+    console.log(`工程 · ${result.source}\n草稿 · ${result.destination}\n只预览，不执行脚本、不复制原文和素材。`)
+    const detected = [
+      ...documents,
+      ...scripts,
+      ...packageScripts.map(key => `package.json#${key}`),
+    ]
+    console.log(`发现 · ${detected.join('、') || '技能目录'}`)
+    for (const warning of warnings)
+      console.log(`提示 · ${warning}`)
+    for (const [file, text] of Object.entries(result.files))
+      console.log(`\n--- ${file} ---\n${text}`)
+    console.log(`确认以上草稿后，在原命令后附加 --allow ${result.planId}`)
+    return
+  }
   if (command === 'init') {
     if (positionals.length > 2 || Object.keys(values).some(key => !['name', 'json'].includes(key)))
       throw new Error('用法 runwove init [目录] [--name 名称]')
@@ -304,7 +334,7 @@ async function main() {
     return
   }
   if (values.name !== undefined || values.once)
-    throw new Error('--name 仅用于 init，--once 仅用于 dev')
+    throw new Error('--name 仅用于 init 或 import，--once 仅用于 dev')
   if (command === 'mcp') {
     if (positionals.length !== 1 || Object.keys(values).some(key => !['project', 'source'].includes(key)) || values.project === '' || values.source === '')
       throw new Error('用法 runwove mcp [--project 项目目录] [--source 目录或 ZIP]')

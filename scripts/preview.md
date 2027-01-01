@@ -25,4 +25,6 @@ pnpm run setup:skill
 
 支持界面的工作流会在当前阶段的 `status --json` 中列出 `views`。工作台按需调用 `view <ID> --project <项目目录> --json`。临时页面提交或取消后，工作台重新读取项目状态。
 
+工作流作者可在会话中指定已有工程，请 Runwove 先预览封装草稿。CLI 对应 `pnpm exec runwove import <原工程> --output <工程外新目录> --name <工作流名>`。确认计划后保存，补齐阶段和专业技能再试跑。安装已经打包的 ZIP 使用 `install`。
+
 [更多用法](https://github.com/runwove/runwove#readme)

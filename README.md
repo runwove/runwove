@@ -25,7 +25,7 @@ pnpm build
 pnpm dev --version
 ```
 
-源码构建后可用 `pnpm dev setup` 为当前用户安装 Skill。该命令从 [runwove/skills 固定版本](https://github.com/runwove/skills/tree/99a6793206ccd18881cbda8549cca2d31531511c/skills/runwove) 下载三份 Markdown，校验后安装。已有对应版本时可用 `pnpm dev setup --source ../skills/skills/runwove`。只使用 CLI 或已有 MCP 时可跳过。
+源码构建后可用 `pnpm dev setup` 为当前用户安装 Skill。该命令从 [runwove/skills 固定版本](https://github.com/runwove/skills/tree/a9c1dd478c6f7d912fa9a7cb6ae1d2c69d359c0f/skills/runwove) 下载三份 Markdown，校验后安装。已有对应版本时可用 `pnpm dev setup --source ../skills/skills/runwove`。只使用 CLI 或已有 MCP 时可跳过。
 
 安装目标为 [Codex](https://developers.openai.com/codex/skills/) 与 [OpenCode](https://opencode.ai/docs/skills/) 支持的 `~/.agents/skills/runwove`。它包含本机启动脚本，按绝对路径调用当前安装的 CLI，不依赖会话工作目录，不改 MCP。重复执行会核对现有文件，遇到不同内容时停止。升级或搬迁时请先把旧技能移出技能目录备份，再从新位置安装。请使用稳定的安装目录，临时 dlx 缓存可能被清理。
 
@@ -80,7 +80,29 @@ node "$bin" dev ./my-article --input 'topic=一杯咖啡的旅程'
 
 只检查一次时运行 `node "$bin" dev ./my-article --once --stage write --input topic=咖啡 --json`。该命令返回清单、各阶段指引、普通参数、文件计划及诊断。当前阶段就绪返回 0，有阻塞项返回 2，命令或源包无效返回 1。仅需要基本检查时可用更轻量的 `validate` 或 `doctor`。
 
-`pnpm smoke:author` 使用临时项目验证从模板创建、浏览器报错与恢复、MCP 接力，到正式包安装和完整交付。需要 Chromium，配置方法与 `pnpm smoke:web` 相同。
+`pnpm smoke:author` 使用临时项目验证模板创建、已有工程导入、浏览器报错与恢复、MCP 接力、正式包安装和完整交付。需要 Chromium，配置方法与 `pnpm smoke:web` 相同。
+
+### 从已有工程生成草稿
+
+已有脚本、工程说明或领域技能时，在工作台说「把指定工程封装成 Runwove 工作流，先让我看草稿」。也可以使用 CLI。以下命令沿用上文的 `bin`。原工程和新目录的父目录都要存在，新目录必须在原工程之外且尚未创建。
+
+```sh
+node "$bin" import ./video-project --name coffee-video --output ./coffee-video
+# 阅读计划，确认内容后将 planId 替换为本次预览的实际值
+node "$bin" import ./video-project --name coffee-video --output ./coffee-video --allow "$planId"
+node "$bin" dev ./coffee-video --once --input goal=制作咖啡短片
+```
+
+省略工程时检查当前目录，省略输出位置时使用同级的 `<工程目录名>-workflow`。首次预览不写文件。可附加 `--json`，`found` 列出候选项和警告，`files` 展示将要写入的完整文件。确认时重新读取工程，文件、名称或目标路径变化后须重新预览。已有 `runwove.yaml` 的目录可直接调试，安装已有工作流包用 `install`。
+
+| 工程线索 | 草稿如何使用 |
+| --- | --- |
+| 根目录的 `AGENTS.md`、`CLAUDE.md`、`README.md`、`package.json` | 提取支持的 Node.js 范围、工具和环境变量标识。pnpm 版本及脚本名用于人工核对 |
+| `scripts/` 直接子文件及包清单指向的部分脚本入口 | 识别常见工具与变量引用。跳过链接和特殊文件。不执行或复制脚本，不安装依赖 |
+| `.agents/skills/<别名>/SKILL.md` | 为合法别名生成独立的技能占位文件，原文不复制 |
+| 环境变量引用 | 仅生成可选字段。少量已知普通配置用字符串，其他候选按私密字段处理。不读环境变量值或 `.env` 文件 |
+
+检查基于有限的静态规则，可能漏掉动态引用，也可能从注释中得到多余候选。核对路径、名称、必填条件、类型和版本后再分享。原工程的流程不会自动迁移。基础草稿包含方案和交付两个阶段。请按实际业务改写 `WORKFLOW.md`、产物与审核步骤，补齐或移除占位技能。为外部工具单独声明必要权限。用 `validate`、`dev` 试跑后再 `pack`，检查文件清单。
 
 ### 校验和诊断
 

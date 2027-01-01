@@ -42,3 +42,4 @@ jobs:
           pnpm smoke:view
           pnpm smoke:web
           pnpm smoke:desktop
+          pnpm smoke:author
