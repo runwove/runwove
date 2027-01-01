@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import process from 'node:process'
+import { createInterface } from 'node:readline'
+import { chromium } from 'playwright-core'
+import { connect } from './mcp-client'
+
+const dir = await mkdtemp(join(tmpdir(), 'runwove-dev-'))
+const bin = resolve('packages/cli/bin/runwove.mjs')
+const source = join(dir, 'my-article')
+const env = {
+  ...process.env,
+  RUNWOVE_HOME: join(dir, 'user'),
+}
+function cli(...args: string[]) {
+  return JSON.parse(execFileSync(process.execPath, [bin, ...args, '--json'], { env, encoding: 'utf8' }))
+}
+
+async function debug() {
+  const server = spawn(process.execPath, [
+    bin,
+    'dev',
+    source,
+    '--input',
+    'topic=作者试用',
+    '--json',
+  ], {
+    env,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
+  try {
+    const lines = createInterface({ input: server.stdout })
+    const first = await lines[Symbol.asyncIterator]().next()
+    assert.ok(!first.done)
+    const { url, home } = JSON.parse(first.value)
+    const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? chromium.executablePath() })
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1360, height: 900 },
+      })
+      page.setDefaultTimeout(9500)
+      const errors: string[] = []
+      page.on('pageerror', error => errors.push(error.message))
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await page.goto(url)
+      await button('outline').waitFor()
+      assert.equal(await page.getByLabel('文章主题').inputValue(), '作者试用')
+      if (process.env.RUNWOVE_SCREENSHOT)
+        await page.screenshot({ path: process.env.RUNWOVE_SCREENSHOT, fullPage: true })
+      await page.getByLabel('文章主题').fill('')
+      await page.getByText('缺少文章主题', { exact: false }).waitFor()
+      await page.getByLabel('文章主题').fill('新主题')
+      await page.getByText('当前阶段未发现缺项').waitFor()
+      await button('write').click()
+      await page.getByText('基于已确认的提纲', { exact: false }).waitFor()
+      const entry = join(source, 'WORKFLOW.md')
+      const original = await readFile(entry, 'utf8')
+      await writeFile(entry, '# incomplete')
+      await page.getByRole('alert').filter({ hasText: '入口缺少' }).waitFor()
+      assert.equal(await button('安装快照并开始调试').isDisabled(), true)
+      await writeFile(entry, original.replace('三个核心观点', '两个核心观点'))
+      await button('outline').click()
+      await page.getByText('两个核心观点', { exact: false }).waitFor()
+      assert.equal(await page.getByLabel('文章主题').inputValue(), '新主题')
+      await page.getByLabel('项目名称').fill('作者验证')
+      await button('安装快照并开始调试').click()
+      await page.getByText('等待首份产物').waitFor()
+      const { call, client } = await connect(home)
+      try {
+        const { projects } = await call('workflow_search', { query: '作者验证' })
+        assert.ok(Array.isArray(projects) && projects.length === 1)
+        const run = await call('workflow_status', { projectId: projects[0].projectId })
+        assert.deepEqual(run.inputs, { topic: '新主题' })
+        assert.match(JSON.stringify(run.task), /两个核心观点/)
+      }
+      finally {
+        await client.close()
+      }
+      await button('调试').click()
+      await page.setViewportSize({ width: 390, height: 844 })
+      await button('outline').waitFor()
+      assert.ok(await page.evaluate<boolean>('document.documentElement.scrollWidth <= window.innerWidth'))
+      assert.deepEqual(errors, [])
+    }
+    finally {
+      await browser.close()
+    }
+  }
+  finally {
+    server.kill()
+  }
+}
+
+try {
+  cli('init', source)
+  const report = cli('dev', source, '--once', '--input', 'topic=主题')
+  assert.equal(report.diagnostics.ready, true)
+  await debug()
+  assert.deepEqual(cli('list'), [])
+  assert.deepEqual(cli('project', 'list'), [])
+  const archive = join(dir, 'workflow.zip')
+  const packed = cli('pack', source, '--output', archive)
+  assert.deepEqual(packed.files, ['WORKFLOW.md', 'runwove.yaml'])
+  const plan = cli('install', archive)
+  assert.equal(plan.workflow.version, '0.1.0')
+  cli('install', archive, '--allow', plan.planId)
+  const project = join(dir, 'user-project')
+  cli('project', 'create', project)
+  let run = cli('run', 'local:my-article', '--project', project, '--input', 'topic=交付')
+  function act(...args: string[]) {
+    run = cli(...args, '--project', project, '--request', run.requestId, '--revision', String(run.revision))
+  }
+  for (const [stage, id] of [
+    ['outline', 'outline'],
+    ['write', 'article'],
+  ] as const) {
+    if (stage !== run.stageId)
+      act('stage', stage)
+    const path = `${id}.md`
+    await writeFile(join(project, path), `# ${id}`)
+    act('submit', id, path)
+    act('approve')
+  }
+  act('finish')
+  assert.equal(run.status, 'completed')
+  assert.equal(run.artifacts.length, 2)
+  console.log('Author smoke passed: init, live diagnostics, MCP, isolated install and delivery.')
+}
+finally {
+  await rm(dir, { recursive: true, force: true })
+}

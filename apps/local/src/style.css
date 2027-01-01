@@ -126,3 +126,10 @@ textarea { margin-bottom: 20px; resize: vertical }
   .modal { padding: 24px }
   .row { gap: 10px }
 }
+.debug-state { margin: -10px 0 18px; font-size: 13px; color: var(--muted) }
+.debug-state pre { padding: 15px; background: #f3f4ee; max-height: 330px; overflow: auto; white-space: pre-wrap }
+@media (max-width: 440px) {
+  aside:has(nav button:nth-child(3)) { gap: 8px; flex-wrap: wrap }
+  aside:has(nav button:nth-child(3)) .brand { font-size: 16px }
+  aside:has(nav button:nth-child(3)) button { padding: 6px 5px }
+}

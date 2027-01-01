@@ -2,6 +2,7 @@ import type { Installation, listProjects, openInstalled, prepareWorkflow, status
 
 export type Project = Awaited<ReturnType<typeof listProjects>>[number]
 export interface Library {
+  development?: boolean
   projects: Project[]
   workflows: Installation[]
 }

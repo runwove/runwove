@@ -1,10 +1,12 @@
 import type { Action, Options, Request as RunRequest } from '@runwove/runtime-local'
+import type { Development } from './development'
 import { openAsBlob } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { artifactSource, createLocalRun, findInstalled, listProjects, listWorkflows, openInstalled, status, updateRun } from '@runwove/runtime-local'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
+import { registerDeveloper } from './development'
 import { imports } from './imports'
 
 async function projectRoot(id: string) {
@@ -26,7 +28,7 @@ function reviewAction(type: unknown, feedback: unknown): Action {
   throw new Error('操作无效或退回意见为空')
 }
 
-export function createApp(root: string, token: string, host: () => string) {
+export function createApp(root: string, token: string, host: () => string, development?: Development) {
   const app = new Hono()
   const library = imports(root)
   app.use('*', async (c, next) => {
@@ -61,7 +63,14 @@ export function createApp(root: string, token: string, host: () => string) {
       : 'text/css')
     return c.body(await readFile(join(root, 'assets', file)))
   })
-  app.get('/api/library', async c => c.json({ projects: await listProjects(), workflows: await listWorkflows() }))
+  const stop = development
+    ? registerDeveloper(app, development)
+    : undefined
+  app.get('/api/library', async c => c.json({
+    projects: await listProjects(),
+    workflows: await listWorkflows(),
+    development: development ? true : undefined,
+  }))
   app.post('/api/import/example', async c => c.json(await library.preview()))
   app.post('/api/import/zip', async c => c.json(await library.preview(await c.req.arrayBuffer())))
   app.post('/api/install/:id', async c => c.json(await library.install(c.req.param('id'))))
@@ -107,5 +116,11 @@ export function createApp(root: string, token: string, host: () => string) {
     c.header('Content-Length', String(artifact.size))
     return c.body((await openAsBlob(source)).stream())
   })
-  return { app, dispose: library.dispose }
+  return {
+    app,
+    dispose: async () => {
+      stop?.()
+      await library.dispose()
+    },
+  }
 }

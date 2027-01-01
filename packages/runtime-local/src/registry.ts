@@ -1,4 +1,5 @@
 import type { HostManifest } from '@runwove/schema'
+import type { Options } from './doctor'
 import type { Workflow } from './workflow'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
@@ -7,7 +8,7 @@ import { join, resolve } from 'node:path'
 import process from 'node:process'
 import semver from 'semver'
 import { extractZip, snapshot } from './archive'
-import { diagnose } from './doctor'
+import { diagnose, resolveValues } from './doctor'
 import { fileInfo, loadWorkflow, localFile, relativePath } from './workflow'
 
 export function localHome() {
@@ -211,46 +212,76 @@ export async function prepareWorkflow(source: string) {
   }))
 }
 
-export async function installWorkflow(source: string, allow: string) {
+// Keep the author's version in the manifest. Each distinct draft gets its own immutable pin.
+function draft(staged: Staged) {
+  return {
+    ...staged,
+    pin: { ...staged.pin, version: `0.0.0-dev.h${staged.pin.digest}` },
+  }
+}
+
+export async function inspectDraft(source: string, options: Options = {}) {
   return withStaged(source, async (staged) => {
-    const plan = await planInstall(source, staged)
-    if (plan.planId !== allow)
-      throw new Error('安装计划不匹配，请重新预览并确认')
-    const { pin, summary, temp, bundle } = staged
-    if (plan.installed) {
-      return {
-        ...pin,
-        ...summary,
-        reused: true,
-      }
+    const { workflow } = staged
+    const { manifest, stages } = workflow
+    const diagnostics = await diagnose(workflow, options)
+    return {
+      plan: await planInstall(source, draft(staged)),
+      manifest,
+      stages: [...stages].map(([id, instructions]) => ({ id, instructions })),
+      inputs: resolveValues(manifest.inputs, options.inputs),
+      config: resolveValues(manifest.config, options.config),
+      diagnostics,
     }
-    const destination = plan.destination
-    const release = join(temp, 'release')
-    await mkdir(release)
-    await rename(bundle, join(release, pin.digest))
-    await writeFile(join(release, 'source.json'), JSON.stringify({ origin: 'local', ...pin }))
-    await mkdir(join(destination, '..'), { recursive: true })
-    try {
-      await rename(release, destination)
-    }
-    catch (error) {
-      if (!(await fileInfo(destination))?.isDirectory())
-        throw error
-      if (!(await directories(destination)).includes(pin.digest))
-        throw new Error(`${pin.name}@${pin.version} 已存在不同内容，请修改版本`)
-      await openInstalled(pin)
-      return {
-        ...pin,
-        ...summary,
-        reused: true,
-      }
-    }
+  })
+}
+
+export async function installDraft(source: string, allow: string) {
+  return withStaged(source, staged => install(source, allow, draft(staged)))
+}
+
+export async function installWorkflow(source: string, allow: string) {
+  return withStaged(source, staged => install(source, allow, staged))
+}
+
+async function install(source: string, allow: string, staged: Staged) {
+  const plan = await planInstall(source, staged)
+  if (plan.planId !== allow)
+    throw new Error('安装计划不匹配，请重新预览并确认')
+  const { pin, summary, temp, bundle } = staged
+  if (plan.installed) {
     return {
       ...pin,
       ...summary,
-      reused: false,
+      reused: true,
     }
-  })
+  }
+  const destination = plan.destination
+  const release = join(temp, 'release')
+  await mkdir(release)
+  await rename(bundle, join(release, pin.digest))
+  await writeFile(join(release, 'source.json'), JSON.stringify({ origin: 'local', ...pin }))
+  await mkdir(join(destination, '..'), { recursive: true })
+  try {
+    await rename(release, destination)
+  }
+  catch (error) {
+    if (!(await fileInfo(destination))?.isDirectory())
+      throw error
+    if (!(await directories(destination)).includes(pin.digest))
+      throw new Error(`${pin.name}@${pin.version} 已存在不同内容，请修改版本`)
+    await openInstalled(pin)
+    return {
+      ...pin,
+      ...summary,
+      reused: true,
+    }
+  }
+  return {
+    ...pin,
+    ...summary,
+    reused: false,
+  }
 }
 
 export async function uninstallWorkflow(id: string, allow?: string) {

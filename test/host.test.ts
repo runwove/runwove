@@ -136,3 +136,10 @@ importers:
     }))
   }
 })
+
+it('locates authoring errors without echoing YAML values', () => {
+  const invalid = `${base.trim()}\nname: private-text\n`
+  expect(() => parseManifest(invalid)).toThrow(/第 6 行，第 1 列/)
+  expect(() => parseManifest(invalid)).not.toThrow(/private-text/)
+  expect(() => parseManifest('schemaVersion: 1\n')).toThrow(/kind/)
+})

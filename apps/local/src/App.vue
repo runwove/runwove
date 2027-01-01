@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import type { Artifact, Library, Manifest, Plan, Project, Run } from './client'
-import { ArrowRight, Check, ChevronRight, CircleCheck, CircleDashed, Clock3, FileText, Film, Folder, FolderOpen, Layers, Monitor, PackageOpen, Pause, Play, Plus, RefreshCw, Undo2, Upload, X } from '@lucide/vue'
+import { ArrowRight, Braces, Check, ChevronRight, CircleCheck, CircleDashed, Clock3, FileText, Film, Folder, FolderOpen, Layers, Monitor, PackageOpen, Pause, Play, Plus, RefreshCw, Undo2, Upload, X } from '@lucide/vue'
 import { DialogClose, DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, shallowRef } from 'vue'
 import { api, size } from './client'
 import Preview from './Preview.vue'
 import Setup from './Setup.vue'
 
+const Developer = defineAsyncComponent(() => import('./Developer.vue'))
+const refreshKey = ref(0)
 const library = shallowRef<Library>({ projects: [], workflows: [] })
 const run = shallowRef<Run>()
 const project = ref<Project>()
 const selected = ref<Artifact>()
-const screen = ref<'projects' | 'workflows'>('projects')
+const screen = ref<'projects' | 'workflows' | 'dev'>('projects')
 const modal = ref<'review' | 'install' | 'setup'>()
 const plan = shallowRef<Plan>()
 const source = ref('')
@@ -80,7 +82,7 @@ async function open(p: Project) {
   sessionStorage.setItem('project', p.projectId)
 }
 
-function navigate(to: 'projects' | 'workflows') {
+function navigate(to: 'projects' | 'workflows' | 'dev') {
   screen.value = to
   project.value = run.value = selected.value = undefined
   error.value = ''
@@ -95,6 +97,10 @@ function refresh(initial = false) {
     const previous = active.value.find(p => p.projectId === id)
     if (previous)
       await open(previous)
+    else if (initial && library.value.development)
+      navigate('dev')
+    else if (screen.value === 'dev')
+      refreshKey.value++
     else if (initial && active.value.length === 1)
       await open(active.value[0]!)
     else if (project.value)
@@ -162,11 +168,13 @@ function install() {
   })
 }
 
-function start(data: object) {
+function start(data: object, draft = false) {
   work(async () => {
-    const state = await api<Run>('projects', {
+    const state = await api<Run>(draft ? 'dev/run' : 'projects', {
       method: 'POST',
-      body: JSON.stringify({ ref: workflow.value, ...data }),
+      body: JSON.stringify(draft
+        ? data
+        : { ref: workflow.value, ...data }),
     })
     modal.value = undefined
     await index()
@@ -193,6 +201,9 @@ onMounted(() => refresh(true))
         Runwove
       </div>
       <nav>
+        <button v-if="library.development" :class="{ current: screen === 'dev' }" :disabled="busy" @click="navigate('dev')">
+          <Braces />调试
+        </button>
         <button :class="{ current: screen === 'projects' }" :disabled="busy" @click="navigate('projects')">
           <FolderOpen />本地项目<span>{{ library.projects.length }}</span>
         </button>
@@ -212,7 +223,7 @@ onMounted(() => refresh(true))
     </aside>
     <main>
       <header class="flex gap-2 items-center">
-        <span>工作台</span><ChevronRight />{{ screen === 'projects' ? '本地项目' : '工作流' }}
+        <span>工作台</span><ChevronRight />{{ screen === 'dev' ? '工作流调试' : screen === 'projects' ? '本地项目' : '工作流' }}
         <button class="ml-auto" :disabled="busy" aria-label="刷新" title="刷新本地状态" @click="refresh()">
           <RefreshCw :class="{ 'animate-spin': busy }" />
         </button>
@@ -221,7 +232,8 @@ onMounted(() => refresh(true))
         <p v-if="error && !modal" role="alert">
           {{ error }}
         </p>
-        <template v-if="project && run">
+        <Developer v-if="screen === 'dev'" :busy="busy" :refresh-key="refreshKey" @start="data => start(data, true)" />
+        <template v-else-if="project && run">
           <div class="flex gap-3 items-center flex-wrap">
             <h1>{{ project.title }}</h1>
             <span class="badge" :class="{ amber: run.status === 'waiting_user' }"><Clock3 />{{ statusLabel }}</span>
@@ -233,7 +245,7 @@ onMounted(() => refresh(true))
             </button>
           </div>
           <p class="meta">
-            {{ run.workflow.name }} <span>v{{ run.workflow.version }}</span> · 当前阶段 {{ stageNames[run.stageId] ?? run.stageId }}
+            {{ run.workflow.name }} <span>{{ run.workflow.version.startsWith('0.0.0-dev.h') ? `调试快照 ${run.workflow.digest.slice(0, 10)}` : `v${run.workflow.version}` }}</span> · 当前阶段 {{ stageNames[run.stageId] ?? run.stageId }}
           </p>
           <p v-if="run.modified.length" role="alert">
             以下文件已变更，请重新登记后再确认。{{ run.modified.join('、') }}
@@ -241,6 +253,10 @@ onMounted(() => refresh(true))
           <p v-for="issue in run.findings.filter(f => f.severity === 'blocking')" :key="issue.field" role="alert">
             {{ issue.field }} · {{ issue.message }}
           </p>
+          <details v-if="library.development" class="debug-state">
+            <summary>调试记录 · 修订 {{ run.revision }} · {{ run.stageId }}</summary>
+            <pre>{{ JSON.stringify({ inputs: run.inputs, config: run.config, task: run.task, findings: run.findings, artifacts: run.artifacts }, null, 2) }}</pre>
+          </details>
           <div class="workspace">
             <Preview v-if="selected" :run="run" :item="selected" :busy="busy" @approve="change('approve')" @reject="modal = 'review'" />
             <div v-else class="empty">

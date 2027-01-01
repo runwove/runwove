@@ -19,7 +19,8 @@
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "prepare": "simple-git-hooks",
     "release": "bumpp -r",
-    "smoke:mcp": "esno scripts/smoke-mcp.ts"
+    "smoke:mcp": "esno scripts/smoke-mcp.ts",
+    "smoke:author": "esno scripts/smoke-author.ts"
   },
   "devDependencies": {
     "@antfu/eslint-config": "^11.0.0",

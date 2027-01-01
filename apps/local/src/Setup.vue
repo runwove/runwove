@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import type { Manifest } from './client'
 import { ArrowRight } from '@lucide/vue'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 
-const props = defineProps<{ manifest: Manifest, busy: boolean }>()
-const emit = defineEmits<{ start: [options: { title: string, inputs: Record<string, unknown>, config: Record<string, unknown> }] }>()
+const props = defineProps<{ manifest: Manifest, busy: boolean, initial?: { inputs: Record<string, unknown>, config: Record<string, unknown> } }>()
+const emit = defineEmits<{ start: [options: Fields & { title: string }], check: [fields: Fields] }>()
+interface Fields {
+  inputs: Record<string, unknown>
+  config: Record<string, unknown>
+}
 const title = ref('')
 const groups = (['inputs', 'config'] as const).map((group) => {
   return {
@@ -16,7 +20,7 @@ const values = ref<Record<string, string>>({})
 const invalid = ref('')
 for (const { group, fields } of groups) {
   for (const [key, item] of fields) {
-    const value = item.default
+    const value = props.initial?.[group][key] ?? item.default
     values.value[`${group}.${key}`] = value === undefined
       ? ''
       : typeof value === 'object'
@@ -29,8 +33,8 @@ function enabled(conditions?: Record<string, unknown>) {
   return Object.entries(conditions ?? {}).every(([key, value]) => values.value[`config.${key}`] === String(value))
 }
 
-function submit() {
-  const data = { inputs: {} as Record<string, unknown>, config: {} as Record<string, unknown> }
+function parameters() {
+  const data: Fields = { inputs: {}, config: {} }
   invalid.value = ''
   for (const { group, fields } of groups) {
     for (const [key, item] of fields) {
@@ -54,7 +58,21 @@ function submit() {
       }
     }
   }
-  emit('start', { ...data, title: title.value })
+  return data
+}
+
+if (props.initial) {
+  watch(values, () => {
+    const data = parameters()
+    if (data)
+      emit('check', data)
+  }, { deep: true })
+}
+
+function submit() {
+  const data = parameters()
+  if (data)
+    emit('start', { ...data, title: title.value })
 }
 </script>
 
@@ -78,7 +96,7 @@ function submit() {
       {{ invalid }}
     </p>
     <button class="primary" :disabled="busy">
-      创建项目 <ArrowRight />
+      {{ initial ? '安装快照并开始调试' : '创建项目' }} <ArrowRight />
     </button>
   </form>
 </template>

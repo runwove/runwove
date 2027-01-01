@@ -86,8 +86,12 @@ export function parseManifest(source: string): HostManifest {
     fail('/', '清单过大')
   const doc = parseDocument(source, { prettyErrors: false, stringKeys: true })
   const issue = doc.errors[0] ?? doc.warnings[0]
-  if (issue)
-    fail('/', `YAML ${issue.code} at offset ${issue.pos[0]}`)
+  if (issue) {
+    const prefix = source.slice(0, issue.pos[0])
+    const line = prefix.split('\n').length
+    const column = prefix.length - prefix.lastIndexOf('\n')
+    fail('/', `YAML ${issue.code} 第 ${line} 行，第 ${column} 列`)
+  }
   const data: unknown = doc.toJS({ maxAliasCount: 0 })
   const stack = [
     { value: data, depth: 0 },
@@ -106,7 +110,7 @@ export function parseManifest(source: string): HostManifest {
   }
   if (!validate(data)) {
     const e = validate.errors![0]!
-    fail(e.instancePath || '/', `${e.message} ${e.params.additionalProperty ?? ''}`.trim())
+    fail(e.instancePath || '/', `${e.message} ${e.params.additionalProperty ?? e.params.missingProperty ?? ''}`.trim())
   }
   if (data.version && !semver.valid(data.version))
     fail('version', '版本无效')

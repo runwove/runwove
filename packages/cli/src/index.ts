@@ -5,6 +5,8 @@ import { parseArgs } from 'node:util'
 const help = `Runwove · 本地工作流
 
   runwove [--port 端口]                启动本机 Web 工作台
+  runwove init [目录] [--name 名称]     创建 Host 工作流模板
+  runwove dev [目录] [--once]          打开调试工作台，或检查一次后退出
   runwove mcp [--project 目录]          启动本地 MCP 服务，可用 --source 指定待导入包
   runwove install <目录或 ZIP>          预览安装，确认后附加 --allow 计划ID
   runwove uninstall <名称@版本>         预览卸载，确认后附加 --allow 计划ID
@@ -105,6 +107,8 @@ async function main() {
       help: { type: 'boolean', short: 'h' },
       json: { type: 'boolean' },
       port: { type: 'string' },
+      once: { type: 'boolean' },
+      name: { type: 'string' },
       output: { type: 'string' },
       stage: { type: 'string' },
       project: { type: 'string' },
@@ -127,19 +131,71 @@ async function main() {
     console.log(help)
     return
   }
-  if (!command) {
-    if (Object.keys(values).some(key => !['port', 'json'].includes(key)))
-      throw new Error('请指定子命令，使用 runwove --help 查看用法')
+  if (command === 'init') {
+    if (positionals.length > 2 || Object.keys(values).some(key => !['name', 'json'].includes(key)))
+      throw new Error('用法 runwove init [目录] [--name 名称]')
+    const { initWorkflow } = await import('@runwove/runtime-local')
+    const created = await initWorkflow(source, values.name)
+    console.log(values.json
+      ? JSON.stringify(created)
+      : `✓ ${created.name} · ${created.root}\n${created.files.join('\n')}\n进入源目录后运行 runwove dev 开始调试。`)
+    return
+  }
+  if (!command || command === 'dev') {
+    const allowed = command
+      ? [
+          'port',
+          'json',
+          'once',
+          'stage',
+          'input',
+          'config',
+        ]
+      : ['port', 'json']
+    if (positionals.length > 2 || Object.keys(values).some(key => !allowed.includes(key)) || (values.once && values.port !== undefined))
+      throw new Error('命令参数无效，使用 runwove --help 查看用法')
     const port = Number(values.port ?? 0)
     if (!Number.isInteger(port) || port < 0 || port > 65535)
       throw new Error('端口必须为 0 至 65535 的整数')
+    let development
+    if (command) {
+      const { developmentWorkspace, inspectDraft } = await import('@runwove/runtime-local')
+      const workspace = await developmentWorkspace(source)
+      const options = {
+        stage: values.stage,
+        inputs: fields(values.input),
+        config: fields(values.config),
+      }
+      process.env.RUNWOVE_HOME = workspace.home
+      development = { ...workspace, options }
+      if (values.once) {
+        const draft = await inspectDraft(workspace.root, options)
+        const { plan, stages, diagnostics } = draft
+        if (!diagnostics.ready)
+          process.exitCode = 2
+        if (values.json) {
+          console.log(JSON.stringify(draft))
+          return
+        }
+        console.log(`${plan.workflow.name} · ${plan.files.length} 个文件 · ${plan.workflow.digest}\n${stages.map(s => s.id).join(' → ')}`)
+        console.log(`${diagnostics.stage} · ${diagnostics.ready ? '当前阶段已就绪' : '需要补充'}`)
+        for (const item of diagnostics.findings)
+          console.log(`[${item.severity}] ${item.field} · ${item.message}`)
+        return
+      }
+    }
     const { startWeb } = await import('./web')
-    const url = await startWeb(new URL('../web/', import.meta.url), port)
+    const url = await startWeb(new URL('../web/', import.meta.url), port, development)
+    const label = development
+      ? `调试工作台\nRUNWOVE_HOME=${development.home}`
+      : '本机工作台'
     console.log(values.json
-      ? JSON.stringify({ url })
-      : `Runwove · 本机工作台\n请在本机浏览器打开 ${url}\n链接仅供自己使用。按 Ctrl+C 停止服务。`)
+      ? JSON.stringify({ url, home: development?.home })
+      : `Runwove · ${label}\n请在本机浏览器打开 ${url}\n链接仅供自己使用。按 Ctrl+C 停止服务。`)
     return
   }
+  if (values.name !== undefined || values.once)
+    throw new Error('--name 仅用于 init，--once 仅用于 dev')
   if (command === 'mcp') {
     if (positionals.length !== 1 || Object.keys(values).some(key => !['project', 'source'].includes(key)) || values.project === '' || values.source === '')
       throw new Error('用法 runwove mcp [--project 项目目录] [--source 目录或 ZIP]')

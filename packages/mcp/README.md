@@ -9,10 +9,13 @@
 ```toml
 [mcp_servers.runwove]
 command = "node"
-args = ["/path/to/runwove/packages/cli/bin/runwove.mjs", "mcp"]
+args = [
+  "/path/to/runwove/packages/cli/bin/runwove.mjs",
+  "mcp"
+]
 ```
 
-默认在当前用户的 `~/.runwove` 查找工作流，只能操作其中 `projects/` 下直接登记的项目。可用 `RUNWOVE_HOME` 切换数据目录。MCP、Web 和 CLI 应选择同一目录。
+默认在当前用户的 `~/.runwove` 查找工作流，只能操作其中 `projects/` 下直接登记的项目。可用 `RUNWOVE_HOME` 切换数据目录。MCP、Web 和 CLI 应选择同一目录。作者使用 `runwove dev` 时，按调试服务输出的路径为该 MCP 连接单独设置环境变量。例如在上面的 TOML 服务配置中加入 `env = { RUNWOVE_HOME = "/path/to/development/..." }`，然后重启该连接。
 
 - 连接其他位置的已有项目时，在 `args` 末尾追加 `"--project", "/path/to/my-project"`。该连接只允许访问这一个项目，不能新建其他项目。它仍可查询本机已安装的工作流。
 - 按需追加 `"--source", "/path/to/workflow.zip"` 或指向独立的工作流源目录。仅此时提供 `workflow_install`。先无参数调用 `workflow_prepare`，向用户展示本次计划，确认后再传 `planId` 安装。无需导入时可移除此参数。
