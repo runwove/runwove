@@ -2,6 +2,7 @@ import type { Action, ToolAccess, ToolOffer } from '@runwove/runtime-local'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import process from 'node:process'
 import { createProject, startRun, status, updateRun } from '@runwove/runtime-local'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { installFixture } from './fixtures'
@@ -76,7 +77,17 @@ it('rechecks live grants and keeps text approvals when switching voice tools', a
     from: ['script'],
   })
   await act({ type: 'approve' })
+  // Exercise tool discovery without depending on the machine's FFmpeg installation.
+  vi.stubEnv('PATH', root)
   await act({ type: 'stage', stage: 'render' })
+  const tools = ['ffmpeg', 'ffprobe']
+  expect(current.findings.filter(f => f.severity === 'blocking').map(f => f.field))
+    .toEqual(tools.map(tool => `environment.tools.${tool}`))
+  for (const tool of tools) {
+    await writeFile(join(root, process.platform === 'win32'
+      ? `${tool}.cmd`
+      : tool), '', { mode: 0o700 })
+  }
   await writeFile(join(root, 'test.mp4'), '0000ftypmock')
   await act({
     type: 'submit',
