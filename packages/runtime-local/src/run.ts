@@ -9,7 +9,7 @@ import { changedFiles, currentArtifacts, currentDigest, invalidate, submit } fro
 import { bundle, planArchive } from './delivery'
 import { trackProject } from './discovery'
 import { diagnose, resolveValues } from './doctor'
-import { mutate, openProject, readRun } from './project'
+import { mutate, openProject, projectRun } from './project'
 import { openInstalled } from './registry'
 import { localFile } from './workflow'
 
@@ -119,22 +119,15 @@ export async function startRun(project: string, workflow: Installation, options:
   }
 }
 
-async function activeRun(ctx: Project) {
-  const run = await readRun(ctx)
-  if (!run)
-    throw new Error('项目尚未开始运行')
-  return run
-}
-
 export async function status(project: string, verify = false) {
   const ctx = await openProject(project)
-  const run = await activeRun(ctx)
+  const run = await projectRun(ctx)
   return describe(ctx, run, await openInstalled(run.workflow), verify)
 }
 
 export async function readSkill(project: string, name: string) {
   const ctx = await openProject(project)
-  const run = await activeRun(ctx)
+  const run = await projectRun(ctx)
   const workflow = await openInstalled(run.workflow)
   const path = workflow.manifest.skills?.[name]
   if (!path || !Object.hasOwn(workflow.manifest.skills ?? {}, name))
@@ -144,7 +137,7 @@ export async function readSkill(project: string, name: string) {
 
 export async function previewBundle(project: string, options: Bundle) {
   const ctx = await openProject(project)
-  const run = await activeRun(ctx)
+  const run = await projectRun(ctx)
   return planArchive(run, await openInstalled(run.workflow), options)
 }
 

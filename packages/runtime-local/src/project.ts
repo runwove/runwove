@@ -1,7 +1,7 @@
 import type { Static } from '@sinclair/typebox'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { Type as T } from '@sinclair/typebox'
 import { Value } from '@sinclair/typebox/value'
@@ -126,11 +126,40 @@ export async function openProject(path: string): Promise<Project> {
 export async function readRun(ctx: Project): Promise<Run | undefined> {
   if (!await fileInfo(join(ctx.meta, 'state.json')))
     return
-  const file = await localFile(ctx.meta, 'state.json', maxStateBytes)
+  return readState(ctx, 'state.json')
+}
+
+async function readState(ctx: Project, name: string) {
+  const file = await localFile(ctx.meta, name, maxStateBytes)
   const data: unknown = JSON.parse(await readFile(file, 'utf8'))
   if (!Value.Check(state, data) || data.projectId !== ctx.projectId)
     throw new Error('项目状态无效或项目 ID 不匹配')
   return data
+}
+
+export async function projectRun(ctx: Project, runId?: string): Promise<Run> {
+  if (runId !== undefined && !Value.Check(uuid, runId))
+    throw new Error('无效的运行 ID')
+  const current = await readRun(ctx)
+  if (current && (runId === undefined || current.runId === runId))
+    return current
+  if (!runId)
+    throw new Error('项目尚未开始运行')
+  const archived = await readState(ctx, `history/${runId}.json`)
+  if (archived.runId !== runId || !['completed', 'cancelled'].includes(archived.status))
+    throw new Error('历史运行与请求不匹配')
+  return archived
+}
+
+export async function listRuns(project: string) {
+  const ctx = await openProject(project)
+  const current = await readRun(ctx)
+  const files = await readdir(join(ctx.meta, 'history'), { withFileTypes: true })
+  const archived = files.filter(f => f.isFile() && f.name.endsWith('.json'))
+    .map(f => f.name.slice(0, -5))
+    .filter(id => Value.Check(uuid, id) && id !== current?.runId)
+    .sort()
+  return { projectId: ctx.projectId, current: current?.runId, archived }
 }
 
 // The run, artifact references and idempotency receipts commit in one rename.

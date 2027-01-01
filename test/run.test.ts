@@ -1,8 +1,8 @@
 import type { Action, Installation } from '@runwove/runtime-local'
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createProject, installWorkflow, readSkill, startRun, status, updateRun } from '@runwove/runtime-local'
+import { artifactImpact, createProject, installWorkflow, listArtifacts, listRuns, readSkill, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 let dir: string
@@ -95,11 +95,22 @@ it('invalidates dependent approvals on rewrite and preserves the old bytes', asy
     from: ['script'],
   })
   await act({ type: 'approve' })
+  const preview = await artifactImpact(root, 'script')
+  expect(preview.affected.map(item => [item.id, item.via])).toEqual([
+    ['script', []],
+    [
+      'storyboard',
+      ['script'],
+    ],
+  ])
+  expect(await status(root)).toMatchObject({ revision: current.revision, requestId: current.requestId })
   await act({ type: 'stage', stage: 'script' })
   await writeFile(join(root, submit.path), '第二版')
   await act(submit)
   expect(current.artifacts.map(item => item.status)).toEqual(['stale', 'stale', 'pending'])
-  expect(await readFile(join(root, '.runwove/objects', old.digest), 'utf8')).toBe('初稿')
+  expect(current.artifacts.filter(item => item.status === 'stale').map(item => item.revision))
+    .toEqual(preview.affected.map(item => item.revision))
+  expect(await showArtifact(root, 'script', old.revision)).toMatchObject({ content: '初稿' })
   await act({ type: 'approve' })
   await expect(send({ type: 'finish' })).rejects.toThrow(/缺少/)
 })
@@ -152,4 +163,52 @@ it('rejects a renamed non-media file even if the extension matches', async () =>
   await writeFile(join(root, 'voice.wav'), 'renamed')
   await expect(send({ type: 'submit', id: 'voicePreview', path: 'voice.wav' })).rejects.toThrow(/文件头/)
   expect((await status(root)).artifacts).toHaveLength(0)
+})
+
+it('reads exact revisions after archival without disclosing run inputs or changing the new run', async () => {
+  await writeFile(join(root, submit.path), '初稿')
+  const old = await act(submit)
+  await act({ type: 'cancel' })
+  const next = await startRun(root, pin, {
+    inputs: { topic: 'new topic' },
+  })
+  expect(await listRuns(root)).toEqual({
+    projectId: next.projectId,
+    current: next.runId,
+    archived: [old.runId],
+  })
+  const archive = await listArtifacts(root, old.runId)
+  expect(archive.artifacts).toEqual(old.artifacts)
+  expect(archive).not.toHaveProperty('inputs')
+  expect(archive).not.toHaveProperty('requestId')
+  await expect(listArtifacts(root, '../state')).rejects.toThrow(/运行 ID/)
+  await expect(showArtifact(root, 'script', old.revision)).rejects.toThrow(/未找到/)
+  const options = { runId: old.runId, output: '原稿.md' }
+  await showArtifact(root, 'script', old.revision, options)
+  expect(await readFile(join(root, options.output), 'utf8')).toBe('初稿')
+  await writeFile(join(root, options.output), '已改动')
+  await expect(showArtifact(root, 'script', old.revision, options)).rejects.toThrow(/EEXIST/)
+  expect((await showArtifact(root, 'script', old.revision, { runId: old.runId }))).toMatchObject({ content: '初稿' })
+  expect(await status(root)).toEqual(next)
+})
+
+it('refuses unsafe paths, mismatched IDs and corrupt snapshots before publishing a copy', async () => {
+  await writeFile(join(root, submit.path), 'old')
+  await act(submit)
+  const { revision, pending } = current
+  for (const output of [
+    '../other.md',
+    'other/old.md',
+    '.hidden.md',
+    'script.sh',
+    submit.path,
+  ])
+    await expect(showArtifact(root, 'script', revision, { output })).rejects.toThrow()
+  await expect(showArtifact(root, 'storyboard', revision)).rejects.toThrow(/未找到/)
+  const file = join(root, '.runwove/objects', pending!.digest)
+  await chmod(file, 0o600)
+  await writeFile(file, 'bad')
+  await expect(showArtifact(root, 'script', revision)).rejects.toThrow(/损坏/)
+  await expect(showArtifact(root, 'script', revision, { output: 'copy.md' })).rejects.toThrow(/损坏/)
+  await expect(readFile(join(root, 'copy.md'))).rejects.toThrow(/ENOENT/)
 })

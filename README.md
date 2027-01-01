@@ -64,6 +64,20 @@ pnpm dev submit script 文稿.md --project ./demo --revision "$REV" --request "$
 - 登记时用 `--from script` 指明已确认的上游产物，可重复传入。未指定时依赖当前全部已确认产物。修订稿件后受影响的产物会标为 `stale`。
 - `pause` 暂停，`resume` 重新核对项目文件并恢复，`cancel` 取消后续操作。`finish` 核对必需产物与审核状态。已结束的运行会在下次启动时归档。
 
+### 返工与历史对照
+
+```sh
+pnpm dev artifact impact script --project ./demo --json
+pnpm dev history --project ./demo --json
+pnpm dev artifact list --project ./demo --run "$RUN" --json
+pnpm dev artifact show script --at "$AT" --project ./demo --run "$RUN" --json
+pnpm dev artifact show final --at "$AT" --project ./demo --output 旧版.mp4
+```
+
+返工前用 `impact` 预览当前已确认产物的影响范围，`via` 给出直接受影响的上游。比如文稿影响分镜、分镜影响剪辑时，可以沿这条关系解释哪些版本需要复核。
+
+`history` 列出运行 ID，`list` 和 `show` 默认读取当前运行。查看归档记录时指定 `--run`，用 `--at` 选择该产物的修订号。256 KiB 以内的文本可直接查看，媒体和大文件用 `--output` 导出到项目根目录同扩展名的新文件。读取时校验快照，导出不会覆盖原件或改变审批状态。复用旧版时重新提交并审阅。
+
 ### 受控归档
 
 视频样例的 render 阶段声明了 `archive.create`。在审阅文稿、分镜和成片后，先预览准备交付的 ZIP。

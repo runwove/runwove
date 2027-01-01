@@ -14,6 +14,10 @@ const help = `Runwove · 本地工作流
   runwove project create <目录>         建立本地项目
   runwove project list [名称或 ID]      查找已登记的项目
   runwove project index <目录>          重新登记已存在的项目
+  runwove history                       列出当前和归档运行 ID
+  runwove artifact list [--run ID]      列出运行中的产物修订
+  runwove artifact show <ID> --at N     读快照，可加 --run ID 或 --output 文件名
+  runwove artifact impact <ID>          预览改稿对已审产物的影响
   runwove run <目录或 local:名称>       在项目中新建运行
   runwove status [目录] [--verify]      查看当前任务，可校验产物
   runwove skill <别名>                  读取当前工作流的技能
@@ -101,6 +105,8 @@ async function main() {
       output: { type: 'string' },
       stage: { type: 'string' },
       project: { type: 'string' },
+      run: { type: 'string' },
+      at: { type: 'string' },
       scope: { type: 'string' },
       group: { type: 'string' },
       request: { type: 'string' },
@@ -124,6 +130,20 @@ async function main() {
     inputs: fields(values.input),
     config: fields(values.config),
   }
+  if (command === 'artifact') {
+    const id = positionals[2]
+    if (source === 'list' && positionals.length === 2)
+      return print(await local.listArtifacts(project, values.run))
+    if (source === 'impact' && id && positionals.length === 3 && values.run === undefined)
+      return print(await local.artifactImpact(project, id))
+    if (source === 'show' && id && positionals.length === 3)
+      return print(await local.showArtifact(project, id, Number(values.at), { runId: values.run, output: values.output }))
+    throw new Error('产物命令或参数无效')
+  }
+  if (values.run !== undefined || values.at !== undefined)
+    throw new Error('仅查阅产物时可用 --run 和 --at')
+  if (command === 'history' && positionals.length === 1)
+    return print(await local.listRuns(project))
   if (command === 'memory') {
     const scope = local.scopes.find(s => s === (values.scope ?? 'project'))
     if (!scope)

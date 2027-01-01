@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -117,6 +117,11 @@ try {
   assert.equal(state.status, 'completed')
   assert.equal(state.artifacts.length, 5)
   assert.deepEqual(cli('status', '--verify').modified, [])
+  const artifact = cli('artifact', 'list').artifacts.find((a: { id: string }) => a.id === 'final')
+  const copy = cli('artifact', 'show', 'final', '--at', String(artifact.revision), '--output', 'copy.mp4')
+  assert.deepEqual(await readFile(copy.output), await readFile(join(project, 'final.mp4')))
+  assert.equal(cli('history').current, runId)
+  assert.equal(cli('artifact', 'impact', 'script').affected.length, 5)
   console.log('Video smoke passed: 5 approved artifacts, 2s MP4 and project ZIP.')
 }
 finally {

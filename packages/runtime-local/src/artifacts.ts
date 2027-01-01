@@ -37,7 +37,7 @@ function matchesHeader(mime: string, header: Buffer) {
   }
 }
 
-function projectPath(path: string) {
+export function projectPath(path: string) {
   const clean = relativePath(path)
   if (clean.split('/').some(part => part.startsWith('.')) || /\.(?:pem|key|p12|pfx)$/i.test(clean))
     throw new Error('不可登记隐藏文件或密钥')
@@ -55,19 +55,46 @@ export async function fileDigest(file: string) {
   return hash.digest('hex')
 }
 
+export async function copySnapshot(source: string, destination: string, mode: number) {
+  const hash = createHash('sha256')
+  let size = 0
+  let first = Buffer.alloc(0)
+  await pipeline(createReadStream(source), async function* (stream) {
+    for await (const chunk of stream) {
+      if (!size)
+        first = Buffer.from(chunk.subarray(0, 16))
+      hash.update(chunk)
+      size += chunk.length
+      yield chunk
+    }
+  }, createWriteStream(destination, { flags: 'wx', mode }))
+  return {
+    digest: hash.digest('hex'),
+    size,
+    first,
+  }
+}
+
 export function currentArtifacts(run: Run) {
   return run.artifacts.filter(item => item.status === 'approved' || item.status === 'pending')
 }
 
-export function invalidate(run: Run, revisions: number[]) {
+export function affectedArtifacts(run: Run, revisions: number[]) {
+  const affected: Artifact[] = []
   const stale = new Set(revisions)
   // Every edge points to an older revision. A single forward pass visits all descendants.
   for (const item of currentArtifacts(run)) {
     if (stale.has(item.revision) || item.upstream.some(rev => stale.has(rev))) {
       stale.add(item.revision)
-      item.status = 'stale'
+      affected.push(item)
     }
   }
+  return affected
+}
+
+export function invalidate(run: Run, revisions: number[]) {
+  for (const item of affectedArtifacts(run, revisions))
+    item.status = 'stale'
 }
 
 export async function submit(ctx: Project, run: Run, manifest: HostManifest, id: string, input: string, from?: string[]) {
@@ -94,22 +121,10 @@ export async function submit(ctx: Project, run: Run, manifest: HostManifest, id:
         return dependency.revision
       })
   const tmp = join(ctx.meta, 'objects', randomUUID())
-  const hash = createHash('sha256')
-  let size = 0
-  let first = Buffer.alloc(0)
   try {
-    await pipeline(createReadStream(source), async function* (stream) {
-      for await (const chunk of stream) {
-        if (!size)
-          first = Buffer.from(chunk.subarray(0, 16))
-        hash.update(chunk)
-        size += chunk.length
-        yield chunk
-      }
-    }, createWriteStream(tmp, { flags: 'wx', mode: 0o400 }))
+    const { digest, size, first } = await copySnapshot(source, tmp, 0o400)
     if (!size || !matchesHeader(mimeType, first))
       throw new Error('产物为空或文件头不匹配')
-    const digest = hash.digest('hex')
     try {
       await link(tmp, join(ctx.meta, 'objects', digest))
     }
