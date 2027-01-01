@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -13,7 +13,25 @@ it('archives only approved selections and binds the plan to the current revision
     vi.unstubAllEnvs()
     await rm(dir, { recursive: true, force: true })
   })
-  const pin = await installFixture()
+  const fixture = join(dir, 'archiver')
+  await mkdir(fixture)
+  await writeFile(join(fixture, 'WORKFLOW.md'), '## script\nWrite.\n## render\nArchive.')
+  await writeFile(join(fixture, 'runwove.yaml'), `schemaVersion: 1
+kind: workflow
+name: archiver
+version: 1.0.0
+title: Archive
+runtime: { mode: host }
+entry: ./WORKFLOW.md
+requires:
+  capabilities:
+    archive.create: { version: ^1.0.0, stage: render }
+permissions: { capabilities: [archive.create], filesystem: { read: [project], write: [project] } }
+artifacts:
+  script: { type: markdown, title: Text, stage: script }
+  project: { type: archive, title: Archive, stage: render }
+`)
+  const pin = await installFixture(fixture)
   await createProject(dir)
   const options = {
     id: 'project',
@@ -21,9 +39,7 @@ it('archives only approved selections and binds the plan to the current revision
   }
   await writeFile(join(dir, 'script.md'), 'approved')
   await writeFile(join(dir, '.env'), 'private')
-  let result = await startRun(dir, pin, {
-    inputs: { topic: 'Runwove' },
-  })
+  let result = await startRun(dir, pin)
   await expect(previewBundle(dir, options)).rejects.toThrow(/当前阶段/)
   result = await updateRun(dir, {
     ...result,
@@ -50,13 +66,14 @@ it('archives only approved selections and binds the plan to the current revision
   await updateRun(dir, {
     ...result,
     action: {
-      type: 'configure',
-      options: {
-        config: { voiceSpeed: 1.6 },
-      },
+      type: 'stage',
+      stage: 'script',
     },
   })
-  result = await status(dir)
+  result = await updateRun(dir, {
+    ...await status(dir),
+    action: { type: 'stage', stage: 'render' },
+  })
   const request = {
     ...result,
     action: { type: 'bundle' as const, ...options, allow: first.planId },

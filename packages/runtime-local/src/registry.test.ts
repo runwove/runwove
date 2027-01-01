@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ZipFile } from 'yazl'
 import { packWorkflow } from './archive'
+import { createProject } from './project'
 import { findInstalled, installWorkflow, listWorkflows, openInstalled, prepareWorkflow } from './registry'
 
 let dir: string
@@ -26,6 +27,7 @@ it('installs identical snapshots from directory and ZIP under concurrent writers
   const source = join(dir, 'sample')
   await cp(example, source, { recursive: true })
   await writeFile(join(source, '.env'), 'private')
+  await writeFile(join(source, '成片.mp4'), 'private movie')
   const zip = join(dir, 'example.zip')
   const packed = await packWorkflow(source, zip)
   expect(packed.files).toEqual(['WORKFLOW.md', 'runwove.yaml', 'skills/writing/SKILL.md'])
@@ -39,7 +41,7 @@ it('installs identical snapshots from directory and ZIP under concurrent writers
     installWorkflow(source, plans[1].planId),
   ])
   expect(installed.filter(p => p.reused)).toHaveLength(1)
-  const pin = await findInstalled('video-production@1.1.0')
+  const pin = await findInstalled('video-production@1.2.0')
   expect(pin.digest).toBe(packed.digest)
   expect(await listWorkflows()).toEqual([pin])
   const original = await openInstalled(pin)
@@ -47,7 +49,7 @@ it('installs identical snapshots from directory and ZIP under concurrent writers
   await expect(prepareWorkflow(source)).rejects.toThrow(/不同内容/)
   expect(await openInstalled(pin)).toEqual(original)
   const manifest = join(source, 'runwove.yaml')
-  await writeFile(manifest, (await readFile(manifest, 'utf8')).replace('1.1.0', '1.2.0'))
+  await writeFile(manifest, (await readFile(manifest, 'utf8')).replace('1.2.0', '1.3.0'))
   await installWorkflow(source, (await prepareWorkflow(source)).planId)
   await expect(findInstalled('video-production')).rejects.toThrow(/指定版本/)
   expect(await openInstalled(pin)).toEqual(original)
@@ -118,7 +120,7 @@ it('binds installation to the reviewed source, permissions and content without a
   const first = await installWorkflow(source, plan.planId)
   expect((await installWorkflow(source, plan.planId)).reused).toBe(true)
   const manifest = join(source, 'runwove.yaml')
-  const v2 = (await readFile(manifest, 'utf8')).replace('1.1.0', '1.2.0').replace('user-selected', 'other')
+  const v2 = (await readFile(manifest, 'utf8')).replace('1.2.0', '1.3.0').replace('user-selected', 'other')
   await writeFile(manifest, v2)
   const upgrade = await prepareWorkflow(source)
   expect(upgrade.permissions.previous?.digest).toEqual(first.digest)
@@ -127,4 +129,15 @@ it('binds installation to the reviewed source, permissions and content without a
   await writeFile(manifest, v2.replace('other', 'more'))
   await expect(installWorkflow(source, upgrade.planId)).rejects.toThrow(/计划不匹配/)
   expect(await listWorkflows()).toEqual([plan.workflow])
+})
+
+it('refuses to package or install a project as a workflow even with declared media', async () => {
+  const source = join(dir, 'project')
+  await cp(example, source, { recursive: true })
+  await createProject(source)
+  await writeFile(join(source, 'final.mp4'), 'private')
+  const manifest = join(source, 'runwove.yaml')
+  await writeFile(manifest, `${await readFile(manifest, 'utf8')}resources: { movie: ./final.mp4 }\n`)
+  await expect(packWorkflow(source, join(dir, 'bad.zip'))).rejects.toThrow(/项目目录/)
+  await expect(prepareWorkflow(source)).rejects.toThrow(/项目目录/)
 })

@@ -97,8 +97,9 @@ it('rechecks live grants and keeps text approvals when switching voice tools', a
 })
 
 it('does not complete with unresolved mandatory capabilities in a skipped stage', async () => {
-  await writeFile(join(root, 'WORKFLOW.md'), '## script\nWrite\n## speech\nListen')
-  await writeFile(join(root, 'runwove.yaml'), `schemaVersion: 1
+  const source = await mkdtemp(join(root, 'source-'))
+  await writeFile(join(source, 'WORKFLOW.md'), '## script\nWrite\n## speech\nListen')
+  await writeFile(join(source, 'runwove.yaml'), `schemaVersion: 1
 kind: workflow
 name: sample
 runtime: { mode: host }
@@ -109,7 +110,7 @@ requires:
 permissions:
   capabilities: [speech.synthesize]
 `)
-  const pin = await installFixture(root)
+  const pin = await installFixture(source)
   const run = await startRun(root, pin)
   expect(run.status).toBe('waiting_host')
   await expect(updateRun(root, {

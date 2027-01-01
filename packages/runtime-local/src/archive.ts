@@ -25,6 +25,8 @@ export function packagePath(raw: string) {
 
 // Only include explicitly declared files. Never walk the user's working tree.
 export async function packageFiles({ root, manifest: m }: Workflow) {
+  if (await fileInfo(join(root, '.runwove', 'project.yaml')))
+    throw new Error('项目目录不能作为工作流包，请使用独立的工作流源目录')
   const packages = m.dependencies?.packages
   const paths = new Set([
     'runwove.yaml',

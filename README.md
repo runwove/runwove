@@ -39,7 +39,7 @@ pnpm dev install video.zip --json
 # 查看计划并确认后，将 PLAN 设为返回的 planId
 pnpm dev install video.zip --allow "$PLAN"
 pnpm dev list
-pnpm dev validate local:video-production@1.1.0
+pnpm dev validate local:video-production@1.2.0
 ```
 
 `install` 默认只预览，目录和 ZIP 用法相同。查看来源、文件总字节数、权限、配置、工具入口和环境缺项。同名包会与已安装的其他版本中版本号最高的一份比对权限和声明变化。包内容、来源路径、目标目录或对照版本变化时需重新确认。`--allow` 仅确认本次导入，不能授权工作流调用服务。
@@ -50,7 +50,7 @@ pnpm dev validate local:video-production@1.1.0
 
 当前上限为 ZIP 64 MiB、展开后 128 MiB、1024 个条目。拒绝链接、路径越界、隐藏文件及常见压缩包扩展名。ZIP 中的源文件放在根目录，打包命令不会覆盖已有文件。
 
-卸载前执行 `pnpm dev uninstall local:video-production@1.1.0 --json` 预览已登记的关联项目。清单不包含未登记的项目。确认后追加 `--allow <planId>`，仅将该版本移到本机 `uninstalled/`，保留项目和产物，仍占用缓存空间。可用 `pnpm dev install <restoreFrom>` 预览回执中的目录，确认后附加 `--allow <planId>` 离线恢复原包。
+卸载前执行 `pnpm dev uninstall local:video-production@1.2.0 --json` 预览已登记的关联项目。清单不包含未登记的项目。确认后追加 `--allow <planId>`，仅将该版本移到本机 `uninstalled/`，保留项目和产物，仍占用缓存空间。可用 `pnpm dev install <restoreFrom>` 预览回执中的目录，确认后附加 `--allow <planId>` 离线恢复原包。
 
 ## 在工作台中继续项目
 
@@ -91,15 +91,13 @@ pnpm dev artifact show final --at "$AT" --project ./demo --output 旧版.mp4
 
 `history` 列出运行 ID，`list` 和 `show` 默认读取当前运行。查看归档记录时指定 `--run`，用 `--at` 选择该产物的修订号。256 KiB 以内的文本可直接查看，媒体和大文件用 `--output` 导出到项目根目录同扩展名的新文件。读取时校验快照，导出不会覆盖原件或改变审批状态。复用旧版时重新提交并审阅。
 
-### 受控归档
+### 工作流包与项目产物
 
-视频样例的 render 阶段声明了 `archive.create`。在审阅文稿、分镜和成片后，先预览准备交付的 ZIP。
+`pack` 面向工作流作者。请用独立的工作流源目录打包。视频示例的 ZIP 只有 `runwove.yaml`、`WORKFLOW.md` 和 `skills/writing/SKILL.md`。清单中的 `artifacts` 和 `outputs` 只定义交付要求。运行时生成的文稿、分镜和 MP4 留在用户本机项目目录。视频示例 1.2.0 审阅成片后即可完成，旧项目继续绑定原版本。
 
-```sh
-pnpm dev bundle project --from script --from storyboard --from final --project ./demo --json
-```
+`bundle` 是另一项可选的本机文件归档工具。仅适用于声明了 `archive.create` 和归档产物的工作流，且用户明确要求归档时使用。视频示例无需此操作。
 
-核对文件列表和授权范围后，向同一条命令追加 `--allow <planId> --revision <revision> --request <requestId>`。本地工具只读取计划中的已审快照，不执行工作流脚本。生成的 ZIP 也须审阅。计划 ID 用来检验选择是否一致，不能代替用户授权。
+使用 `bundle <产物ID> --from <上游ID>` 预览，核对文件列表和授权范围后，向同一条命令追加 `--allow <planId> --revision <revision> --request <requestId>`。本地工具只读取计划中的已审快照，不执行工作流脚本。生成的 ZIP 也须审阅。计划 ID 用来检验选择是否一致，不能代替用户授权。
 
 项目目录中的 `.runwove/` 保存运行状态与产物快照，可能包含私人资料，请勿随工作流发布。普通输入和配置明文存储。当前原型不接收凭据。运行时负责登记工作台产生的文件，资源包里的脚本不会自动执行。
 

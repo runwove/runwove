@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -101,31 +101,20 @@ try {
   ], { cwd: project, encoding: 'utf8' })
   assert.equal(Number(duration), 2)
   review('final', 'final.mp4')
-  const bundleArgs = [
-    'bundle',
-    'project',
-    '--from',
-    'script',
-    '--from',
-    'storyboard',
-    '--from',
-    'final',
-  ]
-  const plan = cli(...bundleArgs)
-  assert.deepEqual(plan.files.map((file: { id: string }) => file.id), ['script', 'storyboard', 'final'])
-  act(...bundleArgs, '--allow', plan.planId)
-  assert.equal(state.pending.path, plan.output)
-  act('approve')
+  assert.deepEqual((await readdir(project)).filter(name => name.endsWith('.zip')), [])
+  const repacked = cli('pack', 'examples/video-production', '--output', join(root, 'after.zip'))
+  assert.equal(repacked.digest, installation.workflow.digest)
+  assert.deepEqual(repacked.files, ['WORKFLOW.md', 'runwove.yaml', 'skills/writing/SKILL.md'])
   act('finish')
   assert.equal(state.status, 'completed')
-  assert.equal(state.artifacts.length, 5)
+  assert.equal(state.artifacts.length, 4)
   assert.deepEqual(cli('status', '--verify').modified, [])
   const artifact = cli('artifact', 'list').artifacts.find((a: { id: string }) => a.id === 'final')
   const copy = cli('artifact', 'show', 'final', '--at', String(artifact.revision), '--output', 'copy.mp4')
   assert.deepEqual(await readFile(copy.output), await readFile(join(project, 'final.mp4')))
   assert.equal(cli('history').current, runId)
-  assert.equal(cli('artifact', 'impact', 'script').affected.length, 5)
-  console.log('Video smoke passed: 5 approved artifacts, 2s MP4 and project ZIP.')
+  assert.equal(cli('artifact', 'impact', 'script').affected.length, 4)
+  console.log('Video smoke passed: 4 approved local artifacts, unchanged workflow package.')
 }
 finally {
   await rm(root, { recursive: true, force: true })
