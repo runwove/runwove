@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
         node: [24, 26]
     steps:
@@ -30,3 +31,13 @@ jobs:
       - run: pnpm build
       - run: pnpm smoke:mcp
       - run: pnpm smoke:package
+      - name: Check local settings and scoped views
+        if: matrix.node == 24
+        run: |
+          if command -v google-chrome >/dev/null; then
+            export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)"
+          else
+            pnpm exec playwright-core install chromium
+          fi
+          pnpm smoke:view
+          pnpm smoke:web

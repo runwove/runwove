@@ -1,6 +1,8 @@
 import { createApp } from 'vue'
-import App from './App.vue'
 import 'virtual:uno.css'
 import './style.css'
 
-createApp(App).mount('#app')
+const page = location.pathname === '/view'
+  ? import('./View.vue')
+  : import('./App.vue')
+void page.then(({ default: App }) => createApp(App).mount('#app'))

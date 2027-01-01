@@ -122,6 +122,7 @@ async function compareInstalled(pin: Installation, manifest: HostManifest) {
       'dependencies',
       'requires',
       'tools',
+      'views',
       'config',
       'inputs',
     ] as const)
@@ -188,6 +189,7 @@ async function planInstall(source: string, { pin, summary, workflow }: Staged) {
     dependencies: manifest.dependencies,
     capabilities: manifest.requires?.capabilities,
     tools: manifest.tools,
+    views: manifest.views,
     config: Object.entries(manifest.config ?? {}).map(([key, field]) => ({
       key,
       title: field.title,
@@ -231,6 +233,7 @@ export async function inspectDraft(source: string, options: Options = {}) {
     return {
       plan: await planInstall(source, draft(staged)),
       manifest,
+      views: Object.fromEntries(workflow.views),
       stages: [...stages].map(([id, instructions]) => ({ id, instructions })),
       inputs: resolveValues(manifest.inputs, options.inputs),
       config: resolveValues(manifest.config, options.config),

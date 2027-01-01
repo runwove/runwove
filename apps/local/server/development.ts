@@ -113,10 +113,11 @@ export function registerDeveloper(app: Hono, { root, home, options }: Developmen
   // Reuse the inspected manifest. Form edits do not need to copy or hash the package.
   app.post('/api/dev/check', async (c) => {
     const { planId, inputs, config, stage } = await c.req.json<Options & { planId: string }>()
-    const { manifest, stages } = current(planId)
+    const { manifest, stages, views } = current(planId)
     const workflow = {
       root,
       manifest,
+      views: new Map(Object.entries(views)),
       stages: new Map(stages.map(s => [s.id, s.instructions])),
     }
     return c.json(await diagnose(workflow, { inputs, config, stage }))

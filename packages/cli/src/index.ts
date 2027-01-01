@@ -4,7 +4,8 @@ import { parseArgs } from 'node:util'
 
 const help = `Runwove · 本地工作流
 
-  runwove [--port 端口]                启动本机 Web 工作台
+  runwove [--port 端口]                打开本机设置与辅助工具
+  runwove view <ID> [--no-open]       临时打开当前阶段的交互界面
   runwove init [目录] [--name 名称]     创建 Host 工作流模板
   runwove dev [目录] [--once]          打开调试工作台，或检查一次后退出
   runwove mcp [--project 目录]          启动本地 MCP 服务，可用 --source 指定待导入包
@@ -107,27 +108,28 @@ async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      help: { type: 'boolean', short: 'h' },
-      version: { type: 'boolean', short: 'v' },
-      json: { type: 'boolean' },
-      port: { type: 'string' },
-      once: { type: 'boolean' },
-      name: { type: 'string' },
-      output: { type: 'string' },
-      stage: { type: 'string' },
-      project: { type: 'string' },
-      source: { type: 'string' },
-      run: { type: 'string' },
-      at: { type: 'string' },
-      scope: { type: 'string' },
-      group: { type: 'string' },
-      request: { type: 'string' },
-      revision: { type: 'string' },
-      verify: { type: 'boolean' },
-      allow: { type: 'string' },
-      from: { type: 'string', multiple: true },
-      config: { type: 'string', multiple: true },
-      input: { type: 'string', multiple: true },
+      'help': { type: 'boolean', short: 'h' },
+      'version': { type: 'boolean', short: 'v' },
+      'json': { type: 'boolean' },
+      'port': { type: 'string' },
+      'once': { type: 'boolean' },
+      'no-open': { type: 'boolean' },
+      'name': { type: 'string' },
+      'output': { type: 'string' },
+      'stage': { type: 'string' },
+      'project': { type: 'string' },
+      'source': { type: 'string' },
+      'run': { type: 'string' },
+      'at': { type: 'string' },
+      'scope': { type: 'string' },
+      'group': { type: 'string' },
+      'request': { type: 'string' },
+      'revision': { type: 'string' },
+      'verify': { type: 'boolean' },
+      'allow': { type: 'string' },
+      'from': { type: 'string', multiple: true },
+      'config': { type: 'string', multiple: true },
+      'input': { type: 'string', multiple: true },
     },
   })
   const [command, source = '.'] = positionals
@@ -143,6 +145,14 @@ async function main() {
     console.log(help)
     return
   }
+  if (command === 'view') {
+    if (positionals.length !== 2 || Object.keys(values).some(key => !['project', 'json', 'no-open'].includes(key)))
+      throw new Error('用法 runwove view <ID> --project <目录> [--json] [--no-open]')
+    const { startView } = await import('./web')
+    return startView(new URL('../web/', import.meta.url), values.project ?? '.', source, !!values.json, !values['no-open'])
+  }
+  if (values['no-open'])
+    throw new Error('--no-open 仅用于 view')
   if (command === 'init') {
     if (positionals.length > 2 || Object.keys(values).some(key => !['name', 'json'].includes(key)))
       throw new Error('用法 runwove init [目录] [--name 名称]')
@@ -200,7 +210,7 @@ async function main() {
     const url = await startWeb(new URL('../web/', import.meta.url), port, development)
     const label = development
       ? `调试工作台\nRUNWOVE_HOME=${development.home}`
-      : '本机工作台'
+      : '本机设置'
     console.log(values.json
       ? JSON.stringify({ url, home: development?.home })
       : `Runwove · ${label}\n请在本机浏览器打开 ${url}\n链接仅供自己使用。按 Ctrl+C 停止服务。`)

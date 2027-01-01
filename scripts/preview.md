@@ -7,11 +7,12 @@
 ```sh
 pnpm install --ignore-scripts
 pnpm exec runwove --version
-pnpm exec runwove
 ```
 
-打开输出的完整本机链接，不要转发。选择「查看视频示例」并导入，填写主题，配音方式选 `none`。项目默认保存在 `~/.runwove/projects/`，关闭终端前按 Ctrl+C 停止服务。下次在本目录执行 `pnpm exec runwove` 即可继续。
+在工作台启用 [Runwove Skill](https://github.com/runwove/skills)，让它通过 Node.js 调用本目录下的 `node_modules/runwove/bin/runwove.mjs`。在会话中指定本地工作流目录或 ZIP 和项目位置，核对安装计划，之后可直接按项目名继续。MCP 可选。
 
-要让 AI 接手项目，请安装 [Runwove Skill](https://github.com/runwove/skills)，将工作台的 MCP 启动程序设为 `node`，参数依次为本目录下 `node_modules/runwove/bin/runwove.mjs` 的绝对路径和 `mcp`。浏览器和工作台使用同一系统用户及同一 Runwove 数据目录。告诉工作台“继续本地项目「项目名称」，先写一版文稿给我审阅”。
+配置本机服务时运行 `pnpm exec runwove`，打开输出的完整本机链接，请勿转发。默认进入「服务连接」。也可在「工作流」中导入内置视频示例并创建项目，选择 `none` 关闭配音。页面新建的项目默认保存在 `~/.runwove/projects/`。按 Ctrl+C 停止设置服务。
+
+支持界面的工作流会在当前阶段的 `status --json` 中列出 `views`。工作台按需调用 `view <ID> --project <项目目录> --json`。临时页面提交或取消后，工作台重新读取项目状态。
 
 [更多用法](https://github.com/runwove/runwove#readme)

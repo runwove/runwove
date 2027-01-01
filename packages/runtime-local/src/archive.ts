@@ -31,6 +31,7 @@ export async function packageFiles({ root, manifest: m }: Workflow) {
   const paths = new Set([
     'runwove.yaml',
     m.entry,
+    ...Object.values(m.views ?? {}),
     ...Object.values(m.skills ?? {}),
     ...Object.values(m.resources ?? {}),
     ...Object.values(m.tools ?? {}).map(tool => tool.entry),

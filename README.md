@@ -2,29 +2,50 @@
 
 Runwove 是一个开发中的 AI 工作流封装库和开放平台。开发者把完成一项任务的方法封装成可复用的工作流，其他人可以直接运行，也可以将它组合到自己的工作流中。
 
+## 从当前会话开始
+
+在常用 AI 工作台启用 [Runwove Skill](https://github.com/runwove/skills)，让它访问本机可信的 CLI。指定工作流来源和项目后，在原会话中完成安装确认、创作、审阅和续做。Skill 从项目记录读取进度，无需常开网页、转贴指令或配置 MCP。已有 MCP 的工作台也可复用原连接。
+
 ## 本地试用
 
 需要 Node.js 24.11+（24.x）或 26+，以及 pnpm 12。当前 npm 包尚未公开发布。
 
-**已有本机预览包**时，解压到独立目录，在该目录执行 `pnpm install --ignore-scripts`，再执行 `pnpm exec runwove`。首次安装需要联网获取第三方依赖。详见[预览版说明](scripts/preview.md)。
+**已有本机预览包**时，解压到独立目录，在该目录执行 `pnpm install --ignore-scripts`，用 `pnpm exec runwove --version` 核对安装。首次安装需要联网获取第三方依赖。详见[预览版说明](scripts/preview.md)。
 
 **从源码启动**时，在仓库根目录执行以下命令。
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
-pnpm dev
+pnpm dev --version
 ```
 
-打开终端输出的完整链接，按 Ctrl+C 停止服务。构建后的 CLI 也可用 `node packages/cli/bin/runwove.mjs` 直接启动，用 `--port 4321` 指定端口。服务只监听 `127.0.0.1`，默认使用随机端口。无需云端账号。每次启动时生成的链接只供当前用户使用，浏览器会从地址栏移除凭证并保存在当前标签页。
+工作台能访问 `packages/cli/bin/runwove.mjs` 后，可以让它用 `examples/video-production` 在指定目录创建项目，先做文稿，关闭配音。已有项目按名称找回。用户文件留在项目目录。切换工作台后可接着上次进度操作，聊天记录由各工作台管理。
 
-1. 在「工作流」预览内置的[视频制作示例](examples/video-production/runwove.yaml)，或从本机选择工作流 ZIP。核对内容和权限后确认导入。导入预览 10 分钟后过期。
-2. 选择已安装的版本，填写项目名称与视频主题。无配音试用请选择 `none`。项目保存在 `$RUNWOVE_HOME/projects/`，默认在 `~/.runwove/projects/`。已有外部项目可通过 CLI 的 `project index` 登记。
-3. 在已安装 [Runwove Skill](https://github.com/runwove/skills) 且能访问相同本机目录的工作台中说“继续本地项目「项目名称」”。会话负责创作。回到浏览器刷新可查看当前运行、预览和另存各次修订、通过或退回待审产物，也可以暂停和恢复。浏览器与 CLI 共享项目记录。页面不会自动调用模型或把产物发到云端。
+### 本机设置与特殊交互
 
-首次使用前运行 `pnpm build`，修改界面后重新构建。开发时可运行 `pnpm smoke:web` 通过独立临时项目验证浏览器与 CLI 的协作。需要 Chromium，可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定可执行文件。
+需要配置服务时执行 `pnpm dev`，预览包中执行 `pnpm exec runwove`。打开终端输出的完整链接。默认显示「服务连接」，在「工作流」可导入示例或本机 ZIP，在「本地项目」可查看记录。Web 新建的项目默认在 `~/.runwove/projects/`。本机服务只监听 `127.0.0.1`，可用 `--port 4321` 指定端口，Ctrl+C 停止。链接包含会话凭证，请勿转发。
 
-### 连接本地 MCP
+发布者可以在 `runwove.yaml` 用 `views` 声明特定阶段的界面。参见[参数、封面预览与文件选择示例](examples/video-settings/runwove.yaml)和[表单定义](examples/video-settings/views/setup.yaml)。在独立的工作流源目录中只打包声明的界面，运行产物和配置留在本机项目。
+
+- 每包最多 16 个界面。每个文件位于 `views/`，使用 YAML，最多 32 KiB、32 个组件。`stage` 对应入口文档的阶段标题。
+- `text`、`textarea`、`select`、`toggle`、`slider` 绑定项目级普通配置。下拉框使用清单枚举，滑块需要上下界和步长。首版不支持条件字段、环境变量、密钥、脚本和自定义 HTML。
+- `preview` 展示指定媒体快照。`file` 从当次运行已通过审核的指定产物中选择。预览不会批准产物。密钥、授权、付费确认由平台处理。
+
+从源码试用时先用 `pnpm dev install examples/video-settings --json` 检查计划，确认后追加 `--allow <planId>`。在新目录创建项目并打开参数表单。
+
+```sh
+pnpm dev project create /tmp/runwove-video-demo
+pnpm dev run local:video-settings@0.1.0 --project /tmp/runwove-video-demo --json
+pnpm dev view setup --project /tmp/runwove-video-demo --json
+pnpm dev status --project /tmp/runwove-video-demo --json
+```
+
+`status.views` 列出可用界面。`view` 默认尝试打开浏览器，`--json` 先输出 `ready`，提交、取消或十分钟后返回 `submitted`、`cancelled` 或 `expired` 并停止服务。只有指定 `--no-open` 时才在 JSON 中输出本机链接。回到原会话后重读状态，继续同一运行。普通参数也能通过 `configure` 设置。
+
+修改界面后重新构建。`pnpm smoke:view` 和 `pnpm smoke:web` 使用 Chromium 验证临时页面与辅助管理入口。可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定可执行文件。
+
+### 可选的本地 MCP
 
 使用 `node packages/cli/bin/runwove.mjs mcp` 启动 stdio 服务。支持按名称找回项目、预检已安装的工作流、领取任务、提交和审阅产物、查阅历史。浏览器和 CLI 读写同一份项目状态。默认仅访问本机数据目录下的已登记项目，外部项目用 `--project` 单独指定。详见 [Codex 配置、访问范围和工具参数](packages/mcp/README.md)。
 

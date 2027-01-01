@@ -68,6 +68,7 @@ export const hostSchema = obj({
     mode: T.Literal('host'),
   }),
   entry: text,
+  views: opt(T.Record(id, T.String({ pattern: '^(?:\\./)?views/[a-zA-Z0-9_-]+\\.ya?ml$' }), { additionalProperties: false, maxProperties: 16 })),
   skills: opt(map(text)),
   resources: opt(map(text)),
   tools: opt(map(obj({ entry: text, runtime: text }))),
@@ -115,3 +116,39 @@ export const hostSchema = obj({
 
 export type HostManifest = Static<typeof hostSchema>
 export type Field = NonNullable<HostManifest['inputs']>[string]
+
+const label = T.String({ minLength: 1, maxLength: 96, pattern: '\\S' })
+const binding = {
+  field: id,
+  label: opt(label),
+}
+export const viewSchema = obj({
+  title: label,
+  stage: id,
+  components: T.Array(T.Union([
+    obj({
+      type: T.Union([
+        T.Literal('text'),
+        T.Literal('textarea'),
+        T.Literal('select'),
+        T.Literal('toggle'),
+      ]),
+      ...binding,
+    }),
+    obj({
+      type: T.Literal('slider'),
+      ...binding,
+      step: T.Number({ exclusiveMinimum: 0 }),
+    }),
+    obj({
+      type: T.Literal('file'),
+      ...binding,
+      artifacts: T.Array(id, { minItems: 1, maxItems: 32, uniqueItems: true }),
+    }),
+    obj({
+      type: T.Literal('preview'),
+      artifact: id,
+    }),
+  ]), { minItems: 1, maxItems: 32 }),
+})
+export type View = Static<typeof viewSchema>

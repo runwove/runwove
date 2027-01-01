@@ -1,0 +1,8 @@
+title: 视频参数设置
+stage: setup
+components:
+  - { type: text, field: subject }
+  - { type: select, field: aspectRatio }
+  - { type: slider, field: pace, step: 0.1 }
+  - { type: toggle, field: subtitles }
+  - { type: textarea, field: notes }

@@ -1,14 +1,15 @@
-import type { HostManifest } from '@runwove/schema'
+import type { HostManifest, View } from '@runwove/schema'
 import type { Installation } from './registry'
 import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { maxManifestBytes, parseManifest } from '@runwove/schema'
+import { maxManifestBytes, parseManifest, parseView } from '@runwove/schema'
 
 export interface Workflow {
   installation?: Installation
   root: string
   manifest: HostManifest
   stages: Map<string, string>
+  views: Map<string, View>
 }
 
 export function relativePath(path: string): string {
@@ -116,5 +117,13 @@ export async function loadWorkflow(source: string): Promise<Workflow> {
         throw new Error(`runwove.yaml 引用了未知阶段 ${item.stage}`)
     }
   }
-  return { root, manifest, stages }
+  const views = new Map<string, View>()
+  for (const [id, ref] of Object.entries(manifest.views ?? {})) {
+    const source = await localFile(root, ref, 32 * 1024)
+    const view = parseView(await readFile(source, 'utf8'), ref, manifest)
+    if (!stages.has(view.stage))
+      throw new Error(`${ref} 引用了未知阶段 ${view.stage}`)
+    views.set(id, view)
+  }
+  return { root, manifest, stages, views }
 }

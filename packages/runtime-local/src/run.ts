@@ -82,6 +82,8 @@ async function describe(ctx: Project, run: Run, workflow: Workflow, verify: bool
     requestId: run.requestId,
     revision: run.revision,
     stageId: run.stage,
+    views: [...workflow.views].filter(([, view]) => run.status === 'active' && view.stage === run.stage
+      && (!pending || view.components.every(item => item.type === 'preview'))).map(([id, view]) => ({ id, title: view.title })),
     status,
     inputs: run.inputs,
     config: run.config,

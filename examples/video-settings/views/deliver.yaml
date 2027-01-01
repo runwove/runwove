@@ -1,0 +1,5 @@
+title: 选择交付封面
+stage: deliver
+components:
+  - { type: preview, artifact: cover }
+  - { type: file, field: poster, artifacts: [cover] }

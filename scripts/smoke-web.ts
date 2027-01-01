@@ -43,6 +43,8 @@ try {
     })
     const button = (name: string) => page.getByRole('button', { name, exact: true })
     await page.goto(url)
+    await page.getByRole('heading', { name: '服务连接' }).waitFor()
+    await page.getByRole('button', { name: /^工作流/ }).click()
     await button('查看视频示例').click()
     await page.getByText('确认导入工作流').waitFor()
     assert.equal(new URL(page.url()).hash, '')

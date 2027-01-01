@@ -104,7 +104,7 @@ try {
         }
       })
       await page.goto(url)
-      await button('管理服务连接').click()
+      await page.getByRole('heading', { name: '服务连接' }).waitFor()
       if (process.platform === 'linux')
         await page.getByLabel('凭据存储').selectOption('keyutils')
       await page.getByLabel('MiniMax API Key').fill(key)

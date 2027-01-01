@@ -1,14 +1,16 @@
-import type { Field, HostManifest } from './manifest'
+import type { Field, HostManifest, View } from './manifest'
 import { Buffer } from 'node:buffer'
 import { Ajv } from 'ajv'
 import semver from 'semver'
 import { parseDocument } from 'yaml'
-import { hostSchema } from './manifest'
+import { hostSchema, viewSchema } from './manifest'
 
-export { hostSchema }
-export type { Field, HostManifest }
+export { hostSchema, viewSchema }
+export type { Field, HostManifest, View }
 
-const validate = new Ajv({ ownProperties: true }).compile<HostManifest>(hostSchema)
+const ajv = new Ajv({ ownProperties: true })
+const validate = ajv.compile<HostManifest>(hostSchema)
+const validateView = ajv.compile<View>(viewSchema)
 export const maxManifestBytes = 256 * 1024
 
 function fail(path: string, detail: string): never {
@@ -81,16 +83,19 @@ function checkConditions(manifest: HostManifest) {
     visit(key)
 }
 
-export function parseManifest(source: string): HostManifest {
+function parseYaml(source: string, file: string): unknown {
+  function invalid(message: string): never {
+    throw new Error(`${file}: ${message}`)
+  }
   if (Buffer.byteLength(source) > maxManifestBytes)
-    fail('/', '清单过大')
+    invalid('清单过大')
   const doc = parseDocument(source, { prettyErrors: false, stringKeys: true })
   const issue = doc.errors[0] ?? doc.warnings[0]
   if (issue) {
     const prefix = source.slice(0, issue.pos[0])
     const line = prefix.split('\n').length
     const column = prefix.length - prefix.lastIndexOf('\n')
-    fail('/', `YAML ${issue.code} 第 ${line} 行，第 ${column} 列`)
+    invalid(`YAML ${issue.code} 第 ${line} 行，第 ${column} 列`)
   }
   const data: unknown = doc.toJS({ maxAliasCount: 0 })
   const stack = [
@@ -99,15 +104,20 @@ export function parseManifest(source: string): HostManifest {
   while (stack.length) {
     const { value, depth } = stack.pop()!
     if (depth > 24)
-      fail('/', '嵌套层数过多')
+      invalid('嵌套层数过多')
     if (value && typeof value === 'object') {
       for (const [key, child] of Object.entries(value)) {
         if (['__proto__', 'constructor', 'prototype'].includes(key))
-          fail(key, '保留名称')
+          invalid(`保留名称 ${key}`)
         stack.push({ value: child, depth: depth + 1 })
       }
     }
   }
+  return data
+}
+
+export function parseManifest(source: string): HostManifest {
+  const data = parseYaml(source, 'runwove.yaml')
   if (!validate(data)) {
     const e = validate.errors![0]!
     fail(e.instancePath || '/', `${e.message} ${e.params.additionalProperty ?? e.params.missingProperty ?? ''}`.trim())
@@ -139,6 +149,45 @@ export function parseManifest(source: string): HostManifest {
     const artifact = data.artifacts?.[output.artifact]
     if (!Object.hasOwn(data.artifacts ?? {}, output.artifact) || !artifact || (output.type !== 'file' && output.type !== artifact.type))
       fail(`outputs.${key}.artifact`, '产物不存在或类型不匹配')
+  }
+  return data
+}
+
+export function parseView(source: string, file: string, manifest: HostManifest): View {
+  const data = parseYaml(source, file)
+  if (!validateView(data))
+    throw new Error(`${file}: 界面结构无效 ${validateView.errors![0]!.instancePath}`)
+  const fields = new Set<string>()
+  for (const item of data.components) {
+    if (item.type === 'preview') {
+      const artifact = manifest.artifacts?.[item.artifact]
+      if (!artifact || !['audio', 'video', 'image'].includes(artifact.type))
+        throw new Error(`${file}: 请指定已声明的媒体产物 ${item.artifact}`)
+      continue
+    }
+    const field = manifest.config?.[item.field]
+    if (!field || field.requiredWhen || field.env || field.scope !== 'project' || isPrivate(field.type) || fields.has(item.field))
+      throw new Error(`${file}: 配置字段不可绑定或重复 ${item.field}`)
+    fields.add(item.field)
+    const compatible = () => {
+      switch (item.type) {
+        case 'select': return !!field.enum?.length && field.enum.every(v => checkValue(field, v)) && [
+          'number',
+          'integer',
+          'string',
+          'boolean',
+        ].includes(field.type)
+        case 'toggle': return field.type === 'boolean' && !field.enum
+        case 'slider': return ['number', 'integer'].includes(field.type) && !field.enum
+          && field.minimum !== undefined && field.maximum !== undefined && field.minimum < field.maximum
+          && (field.type !== 'integer' || [item.step, field.minimum, field.maximum].every(Number.isSafeInteger))
+        case 'file': return field.type === 'file' && !field.enum && field.default === undefined
+          && item.artifacts.every(id => Object.hasOwn(manifest.artifacts ?? {}, id))
+        default: return field.type === 'string' && !field.enum
+      }
+    }
+    if (!compatible())
+      throw new Error(`${file}: 组件与配置不匹配 ${item.field}`)
   }
   return data
 }

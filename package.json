@@ -25,6 +25,7 @@
     "smoke:environment": "esno scripts/smoke-environment.ts",
     "smoke:provider": "esno scripts/smoke-provider.ts",
     "smoke:web": "esno scripts/smoke-web.ts",
+    "smoke:view": "esno scripts/smoke-view.ts",
     "typecheck": "tsc --noEmit && pnpm --filter runwove-local typecheck",
     "test": "vitest run",
     "lint": "eslint --cache",

@@ -1,0 +1,25 @@
+schemaVersion: 1
+kind: workflow
+name: video-settings
+version: 0.1.0
+title: 视频参数设置
+description: 在会话中确定视频参数，按需打开表单并预览封面
+runtime: { mode: host }
+entry: ./WORKFLOW.md
+views:
+  setup: views/setup.yaml
+  review: views/review.yaml
+  deliver: views/deliver.yaml
+config:
+  subject: { type: string, scope: project, stage: setup, title: 短片主题, required: true }
+  aspectRatio: { type: string, scope: project, stage: setup, title: 画幅, enum: ["16:9", "9:16", "1:1"], default: "16:9" }
+  pace: { type: number, scope: project, stage: setup, title: 语速倍率, minimum: 0.5, maximum: 2, default: 1.2 }
+  subtitles: { type: boolean, scope: project, stage: setup, title: 显示字幕, default: true }
+  notes: { type: string, scope: project, stage: setup, title: 创作备注 }
+  poster: { type: file, scope: project, stage: deliver, title: 交付封面 }
+permissions:
+  filesystem: { read: [project], write: [project] }
+artifacts:
+  cover: { type: image, title: 视频封面, stage: setup }
+outputs:
+  poster: { type: file, artifact: cover }

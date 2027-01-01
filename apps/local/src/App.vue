@@ -16,7 +16,7 @@ const library = shallowRef<Library>({ projects: [], workflows: [] })
 const run = shallowRef<Run>()
 const project = ref<Project>()
 const selected = ref<Artifact>()
-const screen = ref<'projects' | 'workflows' | 'dev' | 'providers'>('projects')
+const screen = ref<'projects' | 'workflows' | 'dev' | 'providers'>('providers')
 const modal = ref<'review' | 'install' | 'setup' | 'environment'>()
 const dependencies = shallowRef<Extract<Environment, { ready: false }>>()
 const plan = shallowRef<Plan>()
@@ -106,8 +106,6 @@ function refresh(initial = false) {
       navigate('dev')
     else if (screen.value === 'dev' || screen.value === 'providers')
       refreshKey.value++
-    else if (initial && active.value.length === 1)
-      await open(active.value[0]!)
     else if (project.value)
       navigate('projects')
   })
@@ -227,6 +225,9 @@ onMounted(() => refresh(true))
         Runwove
       </div>
       <nav>
+        <button :class="{ current: screen === 'providers' }" :disabled="busy" @click="navigate('providers')">
+          <KeyRound />服务连接
+        </button>
         <button v-if="library.development" :class="{ current: screen === 'dev' }" :disabled="busy" @click="navigate('dev')">
           <Braces />调试
         </button>
@@ -235,9 +236,6 @@ onMounted(() => refresh(true))
         </button>
         <button :class="{ current: screen === 'workflows' }" :disabled="busy" @click="navigate('workflows')">
           <Layers />工作流<span>{{ library.workflows.length }}</span>
-        </button>
-        <button :class="{ current: screen === 'providers' }" :disabled="busy" @click="navigate('providers')">
-          <KeyRound />服务连接
         </button>
       </nav>
       <div v-if="active.length" class="shortcuts">
@@ -252,7 +250,7 @@ onMounted(() => refresh(true))
     </aside>
     <main>
       <header class="flex gap-2 items-center">
-        <span>工作台</span><ChevronRight />{{ screen === 'providers' ? '服务连接' : screen === 'dev' ? '工作流调试' : screen === 'projects' ? '本地项目' : '工作流' }}
+        <span>本机设置</span><ChevronRight />{{ screen === 'providers' ? '服务连接' : screen === 'dev' ? '工作流调试' : screen === 'projects' ? '本地项目' : '工作流' }}
         <button class="ml-auto" :disabled="busy" aria-label="刷新" title="刷新本地状态" @click="refresh()">
           <RefreshCw :class="{ 'animate-spin': busy }" />
         </button>
@@ -301,8 +299,7 @@ onMounted(() => refresh(true))
             <div v-else class="empty">
               <FileText />
               <h2>等待首份产物</h2>
-              <p>在 Codex 等工作台中启用 Runwove Skill，发送下面的指令。提交后刷新此页即可审阅。</p>
-              <code>继续本地项目「{{ project.title }}」</code>
+              <p>请在原来的 AI 会话中继续创作。需要在本机预览时，刷新此页即可。</p>
             </div>
             <section class="outputs">
               <h2>项目产物 <span>{{ run.artifacts.length }}</span></h2>
