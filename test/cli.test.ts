@@ -11,13 +11,19 @@ function cli(...args: string[]) {
   ], { encoding: 'utf8' })
 }
 
-it('returns machine-readable diagnostics and distinct exit codes', () => {
+it('reports unavailable workflow sources on stderr with exit code 1', () => {
   const missing = cli('validate', 'missing-directory')
   expect(missing.status).toBe(1)
   expect(JSON.parse(missing.stderr)).toHaveProperty('error')
+})
+
+it('reports blocking diagnostics on stdout with exit code 2', () => {
   const invalid = cli('doctor', 'examples/video-production')
   expect(invalid.status).toBe(2)
   expect(JSON.parse(invalid.stdout).ready).toBe(false)
+})
+
+it('accepts a topic containing spaces and exits successfully', () => {
   const ok = cli('doctor', 'examples/video-production', '--input', 'topic=Flash Share')
   expect(ok.status).toBe(0)
   expect(JSON.parse(ok.stdout).ready).toBe(true)
