@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -148,6 +149,45 @@ try {
       await button('确认删除').click()
       await page.getByText(/还没有连接/).waitFor()
       assert.deepEqual(cli('provider', 'list').connections, [])
+      const setup = spawn(process.execPath, [
+        bin,
+        'provider',
+        'add',
+        'minimax',
+        '--json',
+        '--no-open',
+      ], {
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      const closed = once(setup, 'close')
+      let diagnostics = ''
+      setup.stderr.on('data', (data) => {
+        diagnostics += data
+      })
+      try {
+        const stream = createInterface({ input: setup.stdout })[Symbol.asyncIterator]()
+        const first = await stream.next()
+        assert.ok(!first.done)
+        await page.goto(JSON.parse(first.value).url)
+        if (process.platform === 'linux')
+          await page.getByLabel('凭据存储').selectOption('keyutils')
+        await page.getByLabel('MiniMax API Key').fill(key)
+        await button('保存到本机').click()
+        await page.getByText('连接已保存到本机').waitFor()
+        assert.equal(await page.evaluate('sessionStorage.getItem("local-token")'), null)
+        const receipt = await stream.next()
+        assert.ok(!receipt.done && !receipt.value.includes(key))
+        assert.equal((await closed)[0], 0)
+        assert.ok(!diagnostics.includes(key))
+        const [connection] = cli('provider', 'list').connections
+        assert.equal(connection.grants, 0)
+        assert.ok(connection.available)
+        assert.deepEqual(JSON.parse(receipt.value), { status: 'connected', connectionId: connection.id })
+      }
+      finally {
+        setup.kill()
+      }
       assert.deepEqual(errors, [])
       for (const file of await readdir(home, { recursive: true, withFileTypes: true })) {
         if (file.isFile())

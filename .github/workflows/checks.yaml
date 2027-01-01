@@ -41,3 +41,4 @@ jobs:
           fi
           pnpm smoke:view
           pnpm smoke:web
+          pnpm smoke:desktop

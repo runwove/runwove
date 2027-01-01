@@ -36,3 +36,10 @@ it('reports the installed CLI version without opening the workbench', () => {
   expect(result.status).toBe(0)
   expect(JSON.parse(result.stdout)).toEqual({ version })
 })
+
+it('refuses credential arguments before starting a local provider page', () => {
+  const result = cli('provider', 'add', 'minimax', '--config', 'key=test-placeholder')
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('请勿在命令行提供密钥')
+  expect(result.stdout + result.stderr).not.toContain('test-placeholder')
+})

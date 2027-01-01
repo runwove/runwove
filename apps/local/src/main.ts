@@ -4,5 +4,7 @@ import './style.css'
 
 const page = location.pathname === '/view'
   ? import('./View.vue')
-  : import('./App.vue')
+  : location.pathname === '/connection'
+    ? import('./Connection.vue')
+    : import('./App.vue')
 void page.then(({ default: App }) => createApp(App).mount('#app'))

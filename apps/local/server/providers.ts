@@ -6,14 +6,19 @@ type Cursor = Pick<Request, 'runId' | 'requestId' | 'revision'>
 interface Binding { alias: string, connection: string, allow?: string }
 type Sample = Cursor & SpeechSample & { allow?: string, activated?: boolean, acknowledge?: string }
 
+export async function saveConnection(input: unknown) {
+  if (!input || typeof input !== 'object' || !('secret' in input) || !('storage' in input)
+    || Object.keys(input).length !== 2) {
+    throw new Error('请在本机连接页填写 API Key')
+  }
+  return addMiniMax(input.secret, input.storage)
+}
+
 // Only the authenticated Local UI has these routes. No key input on CLI or MCP.
 export function registerProviders(app: Hono, root: (projectId: string) => Promise<string>) {
   app.get('/api/providers', async c => c.json(await listProviders()))
   app.post('/api/providers', async (c) => {
-    const data = await c.req.json<{ secret: unknown, storage: unknown }>().catch(() => null)
-    if (!data || typeof data.secret !== 'string')
-      throw new Error('请在本机连接页填写 API Key')
-    return c.json(await addMiniMax(data.secret, data.storage))
+    return c.json(await saveConnection(await c.req.json<unknown>().catch(() => null)))
   })
   app.delete('/api/providers/:id', async c => c.json(await removeProvider(c.req.param('id'))))
   app.post('/api/providers/:id/bind', async (c) => {

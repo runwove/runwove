@@ -43,7 +43,7 @@ pnpm dev status --project /tmp/runwove-video-demo --json
 
 `status.views` 列出可用界面。`view` 默认尝试打开浏览器，`--json` 先输出 `ready`，提交、取消或十分钟后返回 `submitted`、`cancelled` 或 `expired` 并停止服务。只有指定 `--no-open` 时才在 JSON 中输出本机链接。回到原会话后重读状态，继续同一运行。普通参数也能通过 `configure` 设置。
 
-修改界面后重新构建。`pnpm smoke:view` 和 `pnpm smoke:web` 使用 Chromium 验证临时页面与辅助管理入口。可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定可执行文件。
+修改界面后重新构建。`pnpm smoke:view` 和 `pnpm smoke:web` 使用 Chromium 验证临时页面与辅助管理入口。可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定可执行文件。Linux 上运行 `pnpm smoke:desktop` 可使用 Xvfb、xdg-open 和带窗口的 Chromium 验证自动唤起、回执与清理。测试使用独立的临时用户目录和浏览器启动器。
 
 ### 可选的本地 MCP
 
@@ -91,10 +91,12 @@ pnpm dev doctor examples/video-production --input topic="Flash Share" --stage na
 
 ### 在浏览器配置 MiniMax 试音
 
-1. 本地 Web 打开「服务连接」，填写中国区 MiniMax API Key，保存到系统凭据存储。保存过程不发起服务请求。「本机可用」只表示当前进程可读取凭据，尚未验证账号、余额或音色权限。请勿把 Key 发给 AI、写入工作流或作为命令参数。
+1. 先用 `pnpm dev provider list --json` 核对本机已有连接。需要新增时，让工作台调用 `provider add minimax --json`，或在源码目录运行 `pnpm dev provider add minimax`。平台会尝试打开独立的本机页面，用户在此填写中国区 MiniMax API Key，保存到系统凭据存储。保存过程不发起服务请求。「本机可用」只表示当前进程可读取凭据，尚未验证账号、余额或音色权限。请勿把 Key 发给 AI、写入工作流或作为命令参数。
 2. 视频项目选择 `synthesize`，填写已激活并有权使用的音色 ID。在项目的「配音服务」检查连接、工作流版本、工具、模型和接收方，再授权当前项目。已确认文稿后，让会话进入 `narration` 阶段，刷新页面。
 3. 选择通过审阅的文稿和试音产物，填写不超过 300 个 UTF-16 代码单元的单行原文。预览时核对发送片段、音色、语速、接收方和费用。仅在确认已激活音色并点击付费试音后，Local 才向 MiniMax 发送一次合成请求。成功后回到原项目审阅 WAV。整片配音、克隆和投稿不在授权范围内。
 4. 在项目中可撤销本项目的授权。更换密钥时添加新连接，重新绑定后移除旧连接。移除连接会删除本机密钥并撤销该连接的所有授权，保留项目、已生成文件和服务商账号。需要在服务端使旧 Key 失效时，请在服务商控制台撤销。
+
+临时连接页只允许新增连接和取消。默认 JSON 首行只返回 `ready`，保存后返回 `connected` 和 `connectionId`。取消或十分钟超时分别返回 `cancelled` 和 `expired`。回执缺失时重读 `provider list`，避免重复添加。仅在本机手动打开或自动化测试时使用 `--no-open`，此时链接包含访问凭证。工作流作者界面无法添加或读取连接。
 
 `pnpm dev provider list --json` 查看本机连接、可读状态和授权数量。默认用系统密钥服务。Linux 需要 Secret Service，或显式选择 Linux 内核密钥环。后者需要 Web、MCP、CLI 用同一密钥会话，重启后需重新添加连接。无桌面服务的 Linux 可先用 `keyctl session -` 启动独立 shell，在其中启动各入口。系统存储不可用时不写明文。调试工作区使用独立的凭据命名空间，正式项目需要另行配置。
 

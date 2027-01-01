@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createProject, loadWorkflow, openView, packWorkflow, startRun, status, updateRun } from '@runwove/runtime-local'
 import { parseView } from '@runwove/schema'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { createViewApp } from '../apps/local/server/view'
+import { createConnectionApp, createViewApp } from '../apps/local/server/view'
 import { installFixture } from './fixtures'
 
 const source = 'examples/video-settings'
@@ -105,11 +105,14 @@ it('isolates view routes, verifies every value and accepts a single submission',
     })).status).toBe(403)
     for (const route of [
       '/',
+      '/connection',
+      '/api/connection',
       '/api/providers',
       '/api/library',
       '/api/projects',
     ])
       expect((await app.request(route, { headers })).status).toBe(404)
+    expect((await app.request('/api/connection/submit', { method: 'POST', headers })).status).toBe(404)
     const info = await (await app.request('/api/view', { headers })).text()
     for (const privateValue of [
       initial.runId,
@@ -193,4 +196,47 @@ it('previews pinned bytes, keeps approval in the host and restricts file choices
   await expect(deliver.submit({ poster: '../other.png' })).rejects.toThrow('无效')
   await writeFile(file, 'changed')
   await expect(deliver.submit({ poster: 'cover.png' })).rejects.toThrow('已变化')
+})
+
+it('isolates connection setup from project, workflow and account management APIs', async () => {
+  const { app, result, dispose } = createConnectionApp(root, 'test', () => host)
+  try {
+    expect((await app.request('/api/connection', {
+      headers: { host },
+    })).status).toBe(401)
+    const info = await app.request('/api/connection', { headers })
+    expect(Object.keys(await info.json() as object)).toEqual(['linux'])
+    for (const route of [
+      '/',
+      '/view',
+      '/api/view',
+      '/api/providers',
+      '/api/projects',
+      '/api/library',
+    ])
+      expect((await app.request(route, { headers })).status).toBe(404)
+    for (const route of [
+      '/api/view/submit',
+      '/api/providers',
+      '/api/providers/other/bind',
+      '/api/providers/other/sample',
+    ])
+      expect((await app.request(route, { method: 'POST', headers })).status).toBe(404)
+    const secret = 'test-placeholder'
+    for (const body of [
+      secret,
+      JSON.stringify({ secret, storage: 'file' }),
+      JSON.stringify({ secret, storage: 'system', allow: true }),
+    ]) {
+      const response = await app.request('/api/connection/submit', { method: 'POST', headers, body })
+      expect(response.status).toBe(400)
+      expect(await response.text()).not.toContain(secret)
+    }
+    await app.request('/api/connection/cancel', { method: 'POST', headers })
+    expect(await result).toEqual({ status: 'cancelled' })
+    expect((await app.request('/api/connection/submit', { method: 'POST', headers })).status).toBe(409)
+  }
+  finally {
+    dispose()
+  }
 })

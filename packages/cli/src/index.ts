@@ -12,6 +12,7 @@ const help = `Runwove · 本地工作流
   runwove install <目录或 ZIP>          预览安装，确认后附加 --allow 计划ID
   runwove prepare <名称@版本>           预览依赖环境，确认后附加 --allow 计划ID
   runwove uninstall <名称@版本>         预览卸载，确认后附加 --allow 计划ID
+  runwove provider add minimax          临时打开本机连接页，仅在浏览器中填写密钥
   runwove provider list                查看本机服务连接和凭据可用状态
   runwove list                          列出已安装工作流
   runwove pack <目录> --output <文件>   打包工作流 ZIP
@@ -145,14 +146,20 @@ async function main() {
     console.log(help)
     return
   }
+  if (command === 'provider' && source === 'add') {
+    if (positionals.length !== 3 || positionals[2] !== 'minimax' || Object.keys(values).some(key => !['json', 'no-open'].includes(key)))
+      throw new Error('用法 runwove provider add minimax [--json] [--no-open]，请勿在命令行提供密钥')
+    const { startInteraction } = await import('./web')
+    return startInteraction(new URL('../web/', import.meta.url), { type: 'connection' }, !!values.json, !values['no-open'])
+  }
   if (command === 'view') {
     if (positionals.length !== 2 || Object.keys(values).some(key => !['project', 'json', 'no-open'].includes(key)))
       throw new Error('用法 runwove view <ID> --project <目录> [--json] [--no-open]')
-    const { startView } = await import('./web')
-    return startView(new URL('../web/', import.meta.url), values.project ?? '.', source, !!values.json, !values['no-open'])
+    const { startInteraction } = await import('./web')
+    return startInteraction(new URL('../web/', import.meta.url), { type: 'view', project: values.project ?? '.', id: source }, !!values.json, !values['no-open'])
   }
   if (values['no-open'])
-    throw new Error('--no-open 仅用于 view')
+    throw new Error('--no-open 仅用于 view 或 provider add')
   if (command === 'init') {
     if (positionals.length > 2 || Object.keys(values).some(key => !['name', 'json'].includes(key)))
       throw new Error('用法 runwove init [目录] [--name 名称]')

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 import { openView } from '@runwove/runtime-local'
 import { createApp } from '../../../apps/local/server/index'
-import { createViewApp } from '../../../apps/local/server/view'
+import { createConnectionApp, createViewApp } from '../../../apps/local/server/view'
 
 async function listen<T extends { app: ReturnType<typeof createApp>['app'], dispose: () => unknown }>(
   root: URL,
@@ -65,10 +65,16 @@ function openBrowser(url: string, onFailure: () => void) {
   child.unref()
 }
 
-export async function startView(root: URL, project: string, id: string, json: boolean, autoOpen: boolean) {
-  const view = await openView(project, id)
-  const { url, instance, server } = await listen(root, 0, (dir, token, host) => createViewApp(dir, token, host, view))
-  const link = url('view')
+type Interaction = { type: 'view', project: string, id: string } | { type: 'connection' }
+
+export async function startInteraction(root: URL, target: Interaction, json: boolean, autoOpen: boolean) {
+  const view = target.type === 'view'
+    ? await openView(target.project, target.id)
+    : undefined
+  const { url, instance, server } = await listen(root, 0, (dir, token, host) => view
+    ? createViewApp(dir, token, host, view)
+    : createConnectionApp(dir, token, host))
+  const link = url(target.type)
   console.log(json
     ? JSON.stringify({
         status: 'ready',
@@ -91,9 +97,15 @@ export async function startView(root: URL, project: string, id: string, json: bo
   // Some browsers leave speculative connections open without sending a request.
   if ('closeAllConnections' in server)
     setTimeout(() => server.closeAllConnections(), 1000).unref()
-  console.log(json
-    ? JSON.stringify(result)
-    : result.status === 'submitted'
+  if (json) {
+    console.log(JSON.stringify(result))
+  }
+  else if (result.status === 'connected') {
+    console.log('连接已保存到本机，项目授权需单独确认')
+  }
+  else {
+    console.log(result.status === 'submitted'
       ? '配置已保存'
       : '交互结束，未提交')
+  }
 }

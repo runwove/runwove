@@ -26,6 +26,7 @@
     "smoke:provider": "esno scripts/smoke-provider.ts",
     "smoke:web": "esno scripts/smoke-web.ts",
     "smoke:view": "esno scripts/smoke-view.ts",
+    "smoke:desktop": "xvfb-run -a node scripts/smoke-desktop.ts",
     "typecheck": "tsc --noEmit && pnpm --filter runwove-local typecheck",
     "test": "vitest run",
     "lint": "eslint --cache",
