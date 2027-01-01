@@ -19,6 +19,12 @@ const help = `Runwove · 本地工作流
   runwove submit <产物ID> <相对路径>    登记产物，可重复 --from 上游ID
   runwove approve | reject <意见>      确认或退回当前待审版本
   runwove pause | resume | cancel | finish
+  runwove memory list | resolve         读取单一范围或合并偏好
+  runwove memory set <名称> <内容>      明确保存经验
+  runwove memory remove <名称>          删除对应经验
+
+  --scope 范围         project（默认）/ group / workflow / user
+  --group 名称         指定要读取或编辑的项目组
 
   --project 目录       默认当前目录
   --revision N         修改运行时必填，取自 status
@@ -91,6 +97,8 @@ async function main() {
       output: { type: 'string' },
       stage: { type: 'string' },
       project: { type: 'string' },
+      scope: { type: 'string' },
+      group: { type: 'string' },
       request: { type: 'string' },
       revision: { type: 'string' },
       verify: { type: 'boolean' },
@@ -110,6 +118,22 @@ async function main() {
   const options = {
     inputs: fields(values.input),
     config: fields(values.config),
+  }
+  if (command === 'memory') {
+    const scope = local.scopes.find(s => s === (values.scope ?? 'project'))
+    if (!scope)
+      throw new Error('无效的 --scope')
+    const selection = { scope, group: values.group }
+    const [, operation, key, value] = positionals
+    if (operation === 'resolve' && !key && !values.scope)
+      return print(await local.resolveMemory(project, values.group))
+    if (operation === 'list' && !key)
+      return print(await local.listMemory(project, selection))
+    if (operation === 'set' && key && value && positionals.length === 4)
+      return print(await local.changeMemory(project, selection, key, value))
+    if (operation === 'remove' && key && positionals.length === 3)
+      return print(await local.changeMemory(project, selection, key, null))
+    throw new Error('记忆命令或参数无效')
   }
   if (command === 'project' && source === 'create' && positionals.length === 3)
     return print(await local.createProject(positionals[2]!))

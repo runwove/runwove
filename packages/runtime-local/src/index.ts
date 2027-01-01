@@ -1,6 +1,8 @@
 export { packWorkflow } from './archive'
 export { diagnose } from './doctor'
 export type { Finding, Options } from './doctor'
+export { changeMemory, listMemory, resolveMemory, scopes } from './memory'
+export type { MemoryOptions, Scope } from './memory'
 export { createProject } from './project'
 export { findInstalled, installWorkflow, listWorkflows, openInstalled } from './registry'
 export type { Installation } from './registry'

@@ -133,6 +133,10 @@ async function persist(target: string, run: Run) {
   const text = JSON.stringify(run, null, 2)
   if (Buffer.byteLength(text) > maxStateBytes)
     throw new Error('项目状态过大')
+  await atomicWrite(target, text)
+}
+
+export async function atomicWrite(target: string, text: string) {
   const tmp = `${target}.${randomUUID()}.tmp`
   try {
     await writeFile(tmp, text, { flag: 'wx', mode: 0o600, flush: true })

@@ -57,6 +57,21 @@ pnpm dev submit script 文稿.md --project ./demo --revision "$REV" --request "$
 
 构建后执行 `pnpm smoke:video` 可用临时目录测试无配音交付流程。测试依赖 FFmpeg（含 drawtext 和 mpeg4）、FFprobe 和 zip，由测试脚本创建 2 秒标题卡、模拟审阅并校验导出文件，完成后清理。
 
+## 管理创作偏好
+
+```sh
+pnpm dev memory set 开场 "先演示结果" --scope workflow --project ./demo
+pnpm dev memory set 开场 "对比新版和旧版" --scope group --group 视频系列 --project ./demo
+pnpm dev memory set 开场 "先展示文件传输" --project ./demo
+pnpm dev memory list --project ./demo --json
+pnpm dev memory resolve --project ./demo --group 视频系列 --json
+pnpm dev memory remove 开场 --project ./demo
+```
+
+默认只读写项目内的 `.runwove/memory.md`。可选范围为 `user`、`workflow`、`group` 和 `project`。仅在明确需要共享偏好时使用 `resolve`，同名条目按项目、指定组、工作流、用户的顺序取值并标明来源。工作流范围以本地包名区分，跨版本共享。项目组按调用参数选取，不自动读取同名文件夹。
+
+各范围独立保存 Markdown，以 `## 名称` 分节。名称使用文字、数字、下划线和短横线，单个范围上限 64 KiB。可以用 `list --json` 导出所选范围。记忆仅用于创作偏好，不存储密钥、授权或运行进度。
+
 ## 产品方向
 
 Runwove 规划了五类可复用资源。工作流（Workflow）组织任务，技能（Skill）提供专业方法，能力（Capability）约定输入、输出和可选特性，工具（Tool）执行操作，服务提供方（Provider）管理服务接入和账号配置。
