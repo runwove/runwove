@@ -1,0 +1,11 @@
+minimumReleaseAgeExcludePrune: true
+trustPolicy: no-downgrade
+shellEmulator: true
+
+packages:
+  - packages/*
+  - apps/*
+
+allowBuilds:
+  esbuild: true
+  simple-git-hooks: true
