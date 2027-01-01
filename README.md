@@ -25,7 +25,7 @@ pnpm build
 pnpm dev --version
 ```
 
-源码构建后可用 `pnpm dev setup` 为当前用户安装 Skill。该命令从 [runwove/skills 固定版本](https://github.com/runwove/skills/tree/a9c1dd478c6f7d912fa9a7cb6ae1d2c69d359c0f/skills/runwove) 下载三份 Markdown，校验后安装。已有对应版本时可用 `pnpm dev setup --source ../skills/skills/runwove`。只使用 CLI 或已有 MCP 时可跳过。
+源码构建后可用 `pnpm dev setup` 为当前用户安装 Skill。该命令从 [runwove/skills 固定版本](https://github.com/runwove/skills/tree/eed3ea5cb4911ebcff6a74d349ea689319705ded/skills/runwove) 下载三份 Markdown，校验后安装。已有对应版本时可用 `pnpm dev setup --source ../skills/skills/runwove`。只使用 CLI 或已有 MCP 时可跳过。
 
 安装目标为 [Codex](https://developers.openai.com/codex/skills/) 与 [OpenCode](https://opencode.ai/docs/skills/) 支持的 `~/.agents/skills/runwove`。它包含本机启动脚本，按绝对路径调用当前安装的 CLI，不依赖会话工作目录，不改 MCP。重复执行会核对现有文件，遇到不同内容时停止。升级或搬迁时请先把旧技能移出技能目录备份，再从新位置安装。请使用稳定的安装目录，临时 dlx 缓存可能被清理。
 
@@ -74,7 +74,7 @@ node "$bin" dev ./my-article --input 'topic=一杯咖啡的旅程'
 2. 打开终端输出的本机链接，切换阶段查看指引、输入、产物和缺项。编辑源文件后页面自动检查，语法错误修复前暂停创建。可手动刷新重新检查。表单仅填写普通字段，调试时的参数和任务会显示在本地页面。
 3. 核对文件清单、权限和计划，输入项目名称，选择「安装快照并开始调试」。选择后续阶段便于单独检查，不会生成前置产物或跳过最终交付检查。安装仅复制固定内容，不执行包内脚本。
 4. 让工作台的 CLI 或 MCP 使用终端打印的 `RUNWOVE_HOME` 连接同一个调试目录。用项目名找回当前任务并提交文件，在浏览器刷新审阅。作者可展开调试记录查看运行修订、输入、配置和产物。
-5. 修改源文件后可用另一个项目名试跑新快照。旧项目保留原指引和产物。想交给其他用户时，重新从源目录执行 `node "$bin" pack ./my-article --output ./my-article.zip`。
+5. 修改源文件后可用另一个项目名试跑新快照。旧项目保留原指引和产物。想交给其他用户时，从源目录执行 `node "$bin" pack ./my-article --check`，核对后再[打包](#打包与安装)。
 
 调试数据按源目录的真实路径存入本机数据目录的 `development/` 下，退出后保留。调试版本带内容摘要，正式包使用作者在清单中填写的版本。移动源目录会得到单独的调试目录。不要将调试数据目录作为工作流源目录。
 
@@ -102,7 +102,7 @@ node "$bin" dev ./coffee-video --once --input goal=制作咖啡短片
 | `.agents/skills/<别名>/SKILL.md` | 为合法别名生成独立的技能占位文件，原文不复制 |
 | 环境变量引用 | 仅生成可选字段。少量已知普通配置用字符串，其他候选按私密字段处理。不读环境变量值或 `.env` 文件 |
 
-检查基于有限的静态规则，可能漏掉动态引用，也可能从注释中得到多余候选。核对路径、名称、必填条件、类型和版本后再分享。原工程的流程不会自动迁移。基础草稿包含方案和交付两个阶段。请按实际业务改写 `WORKFLOW.md`、产物与审核步骤，补齐或移除占位技能。为外部工具单独声明必要权限。用 `validate`、`dev` 试跑后再 `pack`，检查文件清单。
+检查基于有限的静态规则，可能漏掉动态引用，也可能从注释中得到多余候选。核对路径、名称、必填条件、类型和版本后再分享。原工程的流程不会自动迁移。基础草稿包含方案和交付两个阶段。请按实际业务改写 `WORKFLOW.md`、产物与审核步骤，补齐或移除占位技能。为外部工具单独声明必要权限。用 `validate`、`dev` 校验和试跑，再用 `pack --check` 核对文件清单。
 
 ### 校验和诊断
 
@@ -179,6 +179,7 @@ Local 仅向临时项目写入筛选后的清单和锁数据，使用独立的 H
 ## 打包与安装
 
 ```sh
+pnpm dev pack examples/video-production --check
 pnpm dev pack examples/video-production --output video.zip
 pnpm dev install video.zip --json
 # 查看计划并确认后，将 PLAN 设为返回的 planId
@@ -189,7 +190,11 @@ pnpm dev validate local:video-production@1.2.0
 
 `install` 默认只预览，目录和 ZIP 用法相同。查看来源、文件总字节数、权限、配置、工具入口和环境缺项。同名包会与已安装的其他版本中版本号最高的一份比对权限和声明变化。包内容、来源路径、目标目录或对照版本变化时需重新确认。`--allow` 仅确认本次导入，不能授权工作流调用服务。
 
-本地安装只保存工作流内容，不执行工具或安装第三方依赖。目录与 ZIP 共用相同的文件选择和内容摘要。仅保留根清单、入口、显式声明的文件，以及可选的 README.md、LICENSE 和 workflow.lock。额外的模板和技能附件请逐项列入 `resources`。打包前自行检查这些文件是否含有敏感信息。
+本地安装只保存工作流内容，不执行工具或安装第三方依赖。目录与 ZIP 共用相同的文件选择和内容摘要。仅保留根清单、入口、显式声明的文件，以及可选的 README.md、LICENSE 和 workflow.lock。额外的模板和技能附件请逐项列入 `resources`。工作台可以用 `pack <源目录> --check --json` 在会话里展示 `files`、未压缩的总字节数 `bytes` 和内容摘要 `digest`。检查不写 ZIP、不联网、不运行包内代码。确认清单后，用 `pack <源目录> --output <新ZIP> --allow <digest>` 锁定内容。摘要涵盖文件路径和内容，与 ZIP 字节摘要不同。
+
+- `ready: false` 时退出码为 2。按 `findings` 修正疑似明文凭据、未替换的占位技能、空白或超过 256 KiB 的技能，以及当前运行时无法使用的依赖锁。凭据提示只列每个受影响文件的首个命中位置，修改后重新检查。
+- 直接指定 `--output` 也会检查，发现问题时不生成 ZIP。命令参数有误、清单无效、打包失败或摘要变化均返回 1。最终压缩大小在生成 ZIP 时校验。
+- 静态规则只识别部分常见凭据写法和私钥标记，可能误判或漏检。示例可用 `MINIMAX_API_KEY=${MINIMAX_API_KEY}` 等引用代替明文。作者仍需核对文件名、正文、媒体和许可，特别是主动列入 `resources` 的文件。
 
 默认存入 `~/.runwove`，可用 `RUNWOVE_HOME` 指定其他本地目录。同名同版本同内容可复用，内容变化需升版。未指定版本的本地包用内容摘要生成开发版本。有多个版本时需指定 `local:名称@版本`。本地标识不能验证发布者身份。
 

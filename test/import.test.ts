@@ -111,6 +111,8 @@ it('previews a deterministic, runnable draft containing only declarations and ne
     inputs: { goal: '测试' },
   })).diagnostics.ready).toBe(true)
   const zip = join(dir, 'workflow.zip')
+  await expect(packWorkflow(output, zip)).rejects.toThrow('占位')
+  await writeFile(join(output, 'skills/storyboard/SKILL.md'), '按场景写分镜。')
   const packed = await packWorkflow(output, zip)
   expect(packed.files).toEqual(['WORKFLOW.md', 'runwove.yaml', 'skills/storyboard/SKILL.md'])
   expect((await prepareWorkflow(zip)).workflow.digest).toBe(packed.digest)

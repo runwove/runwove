@@ -22,7 +22,8 @@ const help = `Runwove · 本地工作流
   runwove provider reconcile           核对未决试音，不重发，需 --project --revision --request
   runwove provider list                查看本机服务连接和凭据可用状态
   runwove list                          列出已安装工作流
-  runwove pack <目录> --output <文件>   打包工作流 ZIP
+  runwove pack <目录> --check          检查待打包文件，显示清单与摘要
+  runwove pack <目录> --output <文件>   打包工作流 ZIP，可加 --allow <摘要> 锁定已检查内容
   runwove validate [目录或 runwove.yaml]  校验 Host 清单与文件引用
   runwove doctor [目录] [--stage ID]    检查当前阶段和后续缺项
 
@@ -120,6 +121,7 @@ async function main() {
       'version': { type: 'boolean', short: 'v' },
       'json': { type: 'boolean' },
       'port': { type: 'string' },
+      'check': { type: 'boolean' },
       'once': { type: 'boolean' },
       'no-open': { type: 'boolean' },
       'name': { type: 'string' },
@@ -155,6 +157,16 @@ async function main() {
   if (values.help) {
     console.log(help)
     return
+  }
+  if (values.check && command !== 'pack')
+    throw new Error('--check 仅用于 pack')
+  if (command === 'pack') {
+    // Hosts may append --project globally. Only the positional source supplies package files.
+    const allowed = values.check
+      ? ['check']
+      : ['output', 'allow']
+    if (positionals.length > 2 || Object.keys(values).some(k => !['json', 'project', ...allowed].includes(k)))
+      throw new Error('用法 runwove pack [目录] --check 或 --output <文件> [--allow <摘要>]')
   }
   if (command === 'setup') {
     if (positionals.length !== 1 || values.source === '' || Object.keys(values).some(k => !['source', 'json'].includes(k)))
@@ -449,9 +461,24 @@ async function main() {
     return
   }
   if (command === 'pack') {
+    if (values.check) {
+      const report = await local.checkPackage(source)
+      if (!report.ready)
+        process.exitCode = 2
+      if (values.json)
+        return print(report)
+      console.log(`${report.ready ? '检查通过' : '无法打包'} · ${report.files.length} 个文件 · ${report.bytes} 字节 · ${report.digest}`)
+      console.log(report.files.join('\n'))
+      for (const item of report.findings) {
+        console.log(`[${item.code}] ${item.path}${item.line
+          ? `:${item.line}`
+          : ''} · ${item.message}`)
+      }
+      return
+    }
     if (!values.output)
-      throw new Error('请用 --output 指定 ZIP 文件')
-    const result = await local.packWorkflow(source, values.output)
+      throw new Error('请用 --output 指定 ZIP 文件，或用 --check 预览')
+    const result = await local.packWorkflow(source, values.output, values.allow)
     console.log(values.json
       ? JSON.stringify(result)
       : [result.path, ...result.files].join('\n'))

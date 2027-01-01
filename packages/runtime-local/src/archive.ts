@@ -1,13 +1,17 @@
 import type { Readable } from 'node:stream'
+import type { PackageFinding } from './preflight'
 import type { Workflow } from './workflow'
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { link, mkdir, mkdtemp, rm, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { isDeepStrictEqual } from 'node:util'
 import { crc32 } from 'node:zlib'
 import { openPromise } from 'yauzl'
 import { ZipFile } from 'yazl'
+import { dependencyInputs } from './lock'
+import { inspectFile } from './preflight'
 import { fileInfo, loadWorkflow, localFile, relativePath } from './workflow'
 
 const limits = { files: 1024, bytes: 128 * 1024 * 1024, archive: 64 * 1024 * 1024 }
@@ -99,19 +103,22 @@ export async function extractZip(source: string, root: string) {
 }
 
 // Hash normalized paths and file contents, independent of archive order and timestamps.
-export async function snapshot(workflow: Workflow, destination?: string) {
+export async function snapshot(workflow: Workflow, destination?: string, findings?: PackageFinding[]) {
   const files = await packageFiles(workflow)
+  const skills = findings && new Set(Object.values(workflow.manifest.skills ?? {}).map(relativePath))
   const digest = createHash('sha256')
   let bytes = 0
   for (const path of files) {
     const source = await localFile(workflow.root, path, limits.bytes - bytes)
     const hash = createHash('sha256')
+    const inspection = findings && inspectFile(path, !!skills?.has(path), findings)
     const stream = createReadStream(source)
     async function* chunks() {
       for await (const chunk of stream) {
         bytes += chunk.length
         if (bytes > limits.bytes)
           throw new Error('包体积超限')
+        inspection?.write(chunk)
         hash.update(chunk)
         yield chunk
       }
@@ -124,6 +131,7 @@ export async function snapshot(workflow: Workflow, destination?: string) {
     else {
       for await (const _ of chunks()) { /* Hash without buffering files. */ }
     }
+    inspection?.end()
     digest.update(path).update('\0').update(hash.digest())
   }
   return {
@@ -150,13 +158,48 @@ export async function writeZip(archive: string, files: { path: string, source: s
   await finished
 }
 
-export async function packWorkflow(source: string, output: string) {
+async function preflight(source: string, bundle?: string) {
   const workflow = await loadWorkflow(source)
+  const findings: PackageFinding[] = []
+  const summary = await snapshot(workflow, bundle, findings)
+  const checked = bundle
+    ? await loadWorkflow(bundle)
+    : workflow
+  if (!isDeepStrictEqual(checked.manifest, workflow.manifest))
+    throw new Error('清单已变化，请重新检查')
+  const packages = checked.manifest.dependencies?.packages
+  if (packages) {
+    try {
+      await dependencyInputs(checked)
+    }
+    catch {
+      findings.push({
+        code: 'dependencies',
+        path: relativePath(packages.lockfile),
+        message: '依赖清单或锁文件无法用于准备环境，请核对版本、来源与完整性记录',
+      })
+    }
+  }
+  return { ...summary, ready: !findings.length, findings }
+}
+
+export function checkPackage(source: string) {
+  return preflight(source)
+}
+
+export async function packWorkflow(source: string, output: string, expectedDigest?: string) {
   const path = resolve(output)
   const temp = await mkdtemp(join(dirname(path), '.runwove-'))
   try {
     const bundle = join(temp, 'files')
-    const summary = await snapshot(workflow, bundle)
+    const { ready, findings, ...summary } = await preflight(source, bundle)
+    if (!ready) {
+      throw new Error(findings.map(f => `${f.path}${f.line
+        ? `:${f.line}`
+        : ''} · ${f.message}`).join('\n'))
+    }
+    if (expectedDigest !== undefined && expectedDigest !== summary.digest)
+      throw new Error('包内容与预览不一致，请重新运行 pack --check')
     const archive = join(temp, 'workflow.zip')
     await writeZip(archive, summary.files.map(path => ({
       path,

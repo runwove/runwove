@@ -1,6 +1,6 @@
 export { openProviderApproval } from './approval'
 export type { ApprovalRequest } from './approval'
-export { packWorkflow } from './archive'
+export { checkPackage, packWorkflow } from './archive'
 export { developmentWorkspace, initWorkflow } from './author'
 export { resolveCapability } from './capabilities'
 export type { ToolAccess, ToolOffer, ToolSelection } from './capabilities'

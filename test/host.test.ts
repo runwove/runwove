@@ -114,6 +114,14 @@ importers:
     severity: 'later',
     message: expect.stringContaining('已核对'),
   }))
+  await expect(packWorkflow(dir, join(dir, 'sample.zip'))).rejects.toThrow('锁文件')
+  await writeFile(lock, `${contents}
+packages:
+  yaml@2.9.1:
+    resolution: {integrity: sha512-${'A'.repeat(86)}==}
+snapshots:
+  yaml@2.9.1: {}
+`)
   const packed = await packWorkflow(dir, join(dir, 'sample.zip'))
   expect(packed.files).toEqual([
     'WORKFLOW.md',

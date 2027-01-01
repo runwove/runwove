@@ -16,7 +16,7 @@ import { providerAccess, speechRequirements } from './profile'
 import { mutate, openProject, projectRun } from './project'
 import { openInstalled } from './registry'
 import { synthesizeSample, unsettledSpeech } from './speech'
-import { localFile } from './workflow'
+import { localFile, maxSkillBytes } from './workflow'
 
 export type Action =
   | { type: 'submit', id: string, path: string, from?: string[] }
@@ -165,7 +165,7 @@ export async function readSkill(project: string, name: string) {
   const path = workflow.manifest.skills?.[name]
   if (!path || !Object.hasOwn(workflow.manifest.skills ?? {}, name))
     throw new Error('工作流未声明此技能')
-  return readFile(await localFile(workflow.root, path, 256 * 1024), 'utf8')
+  return readFile(await localFile(workflow.root, path, maxSkillBytes), 'utf8')
 }
 
 export async function previewBundle(project: string, options: Bundle) {

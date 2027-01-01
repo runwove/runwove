@@ -5,10 +5,10 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 // Only accept the official Markdown files for this CLI revision, including offline installs.
-const revision = 'a9c1dd478c6f7d912fa9a7cb6ae1d2c69d359c0f'
+const revision = 'eed3ea5cb4911ebcff6a74d349ea689319705ded'
 const files = {
-  'SKILL.md': 'c1f4cc6beefcbce1bce6f9079888b6197e43b476e61a13676ed334ad7993b595',
-  'references/local-cli.md': 'a8d58966c48b21ec0d7611d3e28dfadf8f98ea3712a86843fe720f5cf2e35828',
+  'SKILL.md': 'a5ad5af1ac5e261d9dd3c3c2f6a4cad25c38237d22755a5eac1560d57ee7af5b',
+  'references/local-cli.md': 'e86894b39158bdbfab4e7cd512cd52163c832471a1179123ab1a335f5d14c69c',
   'references/local-mcp.md': 'e97900ba0e909fc49d9f56328fb6419d7a8c55ed657dae8ed85460ce18bc30df',
 }
 const limit = 65536

@@ -4,6 +4,8 @@ import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { maxManifestBytes, parseManifest, parseView } from '@runwove/schema'
 
+export const maxSkillBytes = 256 * 1024
+
 export interface Workflow {
   installation?: Installation
   root: string

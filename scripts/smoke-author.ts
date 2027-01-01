@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -125,11 +125,32 @@ writeFileSync(${JSON.stringify(marker)}, process.env.SPEECH_KEY || '${secret}')`
   const saved = cli(...args, '--allow', plan.planId)
   assert.equal(saved.saved, true)
   assert.deepEqual(saved.files, plan.files)
+  const archive = join(dir, 'coffee.zip')
+  function blocked(status: number, ...args: string[]) {
+    const result = spawnSync(process.execPath, [bin, 'pack', output, ...args, '--json'], { env, encoding: 'utf8' })
+    assert.equal(result.status, status)
+    assert.ok(!(result.stdout + result.stderr).includes(secret))
+    return JSON.parse(result.stdout || result.stderr)
+  }
+  assert.equal(blocked(2, '--check').findings[0].code, 'skill')
   await writeFile(join(output, 'skills/outline/SKILL.md'), '按起因、经过和结果规划短片。')
+  const readme = join(output, 'README.md')
+  await writeFile(readme, `MINIMAX_API_KEY=${secret}`)
+  assert.equal(blocked(2, '--check').findings[0].code, 'credential')
+  assert.match(blocked(1, '--output', archive).error, /README.md:1/)
+  assert.match(blocked(1, '--check', '--output', archive).error, /用法/)
+  await rm(readme)
+  const report = cli('pack', output, '--check')
+  assert.ok(report.ready)
+  await writeFile(readme, '公开说明')
+  assert.match(blocked(1, '--output', archive, '--allow', report.digest).error, /不一致/)
+  await assert.rejects(stat(archive), { code: 'ENOENT' })
+  await rm(readme)
   assert.deepEqual(cli('validate', output).stages, ['plan', 'deliver'])
   assert.ok(cli('dev', output, '--once', '--input', 'goal=咖啡').diagnostics.ready)
-  const archive = join(dir, 'coffee.zip')
-  const packed = cli('pack', output, '--output', archive)
+  const packed = cli('pack', output, '--output', archive, '--allow', report.digest)
+  assert.equal(packed.digest, report.digest)
+  assert.deepEqual(packed.files, report.files)
   assert.deepEqual(packed.files, ['WORKFLOW.md', 'runwove.yaml', 'skills/outline/SKILL.md'])
   cli('install', archive, '--allow', cli('install', archive).planId)
   const project = join(dir, 'project')
