@@ -80,6 +80,7 @@ export interface SpeechAdapter {
 }
 
 const receiptSchema = T.Object({
+  startedAt: T.Optional(T.String()),
   projectId: T.String(),
   runId: T.String(),
   requestId: T.String(),
@@ -134,7 +135,10 @@ export async function unsettledSpeech(ctx: Project, run: Run) {
   const receipt = await readReceipt(ctx, run.requestId)
   if (receipt.runId !== run.runId)
     throw new Error('试音记录与运行不匹配')
-  return receipt
+  return {
+    ...receipt,
+    receiptId: createHash('sha256').update(JSON.stringify(receipt)).digest('hex'),
+  }
 }
 
 async function planSpeech(ctx: Project, run: Run, workflow: Workflow, sample: SpeechSample | SpeechExcerpt, access: ToolAccess) {
@@ -239,6 +243,7 @@ export async function synthesizeSample(ctx: Project, run: Run, workflow: Workflo
     throw new Error('试音目标文件已存在')
   const { input, projectId, runId, requestId, planId, quote } = plan
   const receipt = {
+    startedAt: new Date().toISOString(),
     projectId,
     runId,
     requestId,

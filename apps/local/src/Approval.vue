@@ -4,11 +4,18 @@ import { CircleAlert, CircleCheck, ShieldCheck } from '@lucide/vue'
 import { onMounted, ref, shallowRef } from 'vue'
 import { api } from './client'
 import ProviderDecision from './ProviderDecision.vue'
+import SpeechReceipt from './SpeechReceipt.vue'
 
 type Info = Awaited<ReturnType<typeof openProviderApproval>>['info']
 const info = shallowRef<Info>()
 const busy = ref(false)
+const titles = {
+  bind: '确认项目授权',
+  sample: '确认单次试音',
+  reconcile: '核对试音记录',
+}
 const messages = {
+  acknowledged: '已解除等待，未重发试音请求',
   authorized: '项目授权完成，未发送试音请求',
   sampled: '试音已保存，等待你在会话中审阅',
   cancelled: '已取消本次操作',
@@ -69,13 +76,14 @@ async function decide(approve: boolean, activated = false) {
     </section>
     <section v-else-if="info">
       <div class="heading">
-        <h1>{{ info.kind === 'bind' ? '确认项目授权' : '确认单次试音' }}</h1>
-        <p v-if="info.kind === 'sample'">
+        <h1>{{ titles[info.kind] }}</h1>
+        <p v-if="info.kind !== 'bind'">
           {{ info.project }} · {{ info.workflow.name }}@{{ info.workflow.version }}
         </p>
         <small><bdi>{{ info.root }}</bdi> · 修订 {{ info.revision }}</small>
       </div>
-      <ProviderDecision :plan="info.plan" :busy="busy" @cancel="decide(false)" @confirm="decide(true, $event)" />
+      <SpeechReceipt v-if="info.kind === 'reconcile'" :receipt="info.plan" :busy="busy" cancellable @cancel="decide(false)" @confirm="decide(true)" />
+      <ProviderDecision v-else :plan="info.plan" :busy="busy" @cancel="decide(false)" @confirm="decide(true, $event)" />
     </section>
     <p v-else>
       正在读取确认内容…

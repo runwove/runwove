@@ -121,6 +121,9 @@ export async function startInteraction(root: URL, target: Interaction, json: boo
   else if (result.status === 'sampled') {
     console.log('试音已保存，请在原会话审阅')
   }
+  else if (result.status === 'acknowledged') {
+    console.log('已记录核对结果并解除等待，未重发试音请求')
+  }
   else if (result.status === 'check_required') {
     console.log('请先核对项目状态与服务记录，不要重复操作')
   }

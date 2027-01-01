@@ -107,7 +107,13 @@ runwove provider sample speech.synthesize voicePreview --from script --line 2 --
 
 `--line` 从 1 开始，空行计入行号。可选 `--start` 和 `--length` 按 Unicode 码点计数，起点默认为 1，长度默认到行尾。所选单行必须非空且不超过 300 个 UTF-16 代码单元。越界直接拒绝，不截断。CLI 参数无需携带原文。授权和试音只允许在平台页面确认，不接受 `--allow` 或 `--no-open`，终端不输出页面链接。
 
-两条命令的 `ready` 只表示等待。末行 `authorized` 或 `sampled` 带新修订号，后者仍需审阅。收到 `cancelled`、`expired`、`check_required` 或丢失回执时先核对状态。若有 `unresolved`，请在本机核对服务记录，不自动重发。
+两条命令的 `ready` 只表示等待。末行 `authorized` 或 `sampled` 带新修订号，后者仍需审阅。收到 `cancelled`、`expired`、`check_required` 或丢失回执时先核对状态。若有 `unresolved`，让工作台用同一项目最新的修订和请求 ID 打开本机核对页。
+
+```sh
+runwove provider reconcile --project "$project" --revision "$revision" --request "$requestId" --json
+```
+
+请对照服务商账单、本机文件和请求时间。未返回用量时费用未知。结果仍有疑问就选择「保留等待」。核对完成后可解除等待，末行 `acknowledged` 只表示本机已记录这次核对。原回执和已有文件会保留，不重新发送请求、不自动登记或批准音频。重读 `status --verify` 后在原会话继续。再次试音需要新的独立确认。
 
 临时连接页只允许新增连接和取消。默认 JSON 首行只返回 `ready`，保存后返回 `connected` 和 `connectionId`。取消或十分钟超时分别返回 `cancelled` 和 `expired`。回执缺失时重读 `provider list`，避免重复添加。仅在本机手动打开或自动化测试时使用 `--no-open`，此时链接包含访问凭证。工作流作者界面无法添加或读取连接。
 

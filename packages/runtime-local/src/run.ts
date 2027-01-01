@@ -20,7 +20,7 @@ import { localFile } from './workflow'
 
 export type Action =
   | { type: 'submit', id: string, path: string, from?: string[] }
-  | { type: 'acknowledge-speech', planId: string }
+  | { type: 'acknowledge-speech', planId: string, receiptId?: string }
   | ({ type: 'speech', allow: string } & SpeechSample)
   | ({ type: 'bundle', allow: string } & Bundle)
   | { type: 'approve' }
@@ -183,8 +183,10 @@ async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action,
   }
   const unresolved = await unsettledSpeech(ctx, run)
   if (action.type === 'acknowledge-speech') {
-    if (!unresolved || unresolved.planId !== action.planId)
+    if (!unresolved || unresolved.planId !== action.planId
+      || (action.receiptId !== undefined && unresolved.receiptId !== action.receiptId)) {
       throw new Error('未找到匹配的待核对试音记录')
+    }
     return
   }
   if (unresolved)

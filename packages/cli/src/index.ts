@@ -15,6 +15,7 @@ const help = `Runwove · 本地工作流
   runwove provider add minimax          临时打开本机连接页，仅在浏览器中填写密钥
   runwove provider bind <能力> <连接ID>  请求本机确认项目授权，需 --project --revision --request
   runwove provider sample <能力> <产物ID> 预览单次试音，另需 --from 文稿ID --line 行号 [--start 起点 --length 长度]
+  runwove provider reconcile           核对未决试音，不重发，需 --project --revision --request
   runwove provider list                查看本机服务连接和凭据可用状态
   runwove list                          列出已安装工作流
   runwove pack <目录> --output <文件>   打包工作流 ZIP
@@ -151,7 +152,7 @@ async function main() {
     console.log(help)
     return
   }
-  if (command === 'provider' && (source === 'bind' || source === 'sample')) {
+  if (command === 'provider' && (source === 'bind' || source === 'sample' || source === 'reconcile')) {
     const allowed = [
       'project',
       'revision',
@@ -160,20 +161,30 @@ async function main() {
     ]
     if (source === 'sample')
       allowed.push('from', 'line', 'start', 'length')
-    const [, , alias, target] = positionals
+    const [, , alias = '', target = ''] = positionals
     const revision = Number(values.revision)
-    if (!alias || !target || positionals.length !== 4 || !values.project || !values.request || !Number.isSafeInteger(revision)
+    const validArgs = source === 'reconcile'
+      ? positionals.length === 2
+      : positionals.length === 4 && alias && target
+    if (!validArgs || !values.project || !values.request || !Number.isSafeInteger(revision)
       || revision < 1 || Object.keys(values).some(k => !allowed.includes(k))) {
-      throw new Error('请指定能力、连接或产物，以及 --project、--revision 和 --request。仅支持用户在本机页面确认')
+      throw new Error('请核对操作参数以及 --project、--revision 和 --request。仅支持用户在本机页面确认')
     }
-    const cursor = { alias, requestId: values.request, revision }
+    const cursor = { requestId: values.request, revision }
     const { startInteraction } = await import('./web')
     const root = new URL('../web/', import.meta.url)
-    if (source === 'bind') {
+    if (source === 'reconcile' || source === 'bind') {
       return startInteraction(root, {
         type: 'approval',
         project: values.project,
-        request: { ...cursor, kind: 'bind', connection: target },
+        request: source === 'reconcile'
+          ? { ...cursor, kind: 'reconcile' }
+          : {
+              ...cursor,
+              kind: 'bind',
+              alias,
+              connection: target,
+            },
       }, !!values.json, true)
     }
     const from = values.from?.[0]
@@ -185,6 +196,7 @@ async function main() {
       request: {
         ...cursor,
         kind: 'sample',
+        alias,
         id: target,
         from,
         line: Number(values.line),

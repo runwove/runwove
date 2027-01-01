@@ -28,6 +28,21 @@ async function interact(url: string) {
       await page.getByRole('button', { name: '保存并返回会话' }).click()
       await page.getByText('已保存到当前项目').waitFor()
     }
+    else if (pathname === '/approval' && process.env.DECISION === 'reconcile') {
+      await page.getByText('没有收到完整结果，服务商可能已计费。').waitFor()
+      await page.getByText('未返回', { exact: true }).waitFor()
+      assert.equal(await page.locator('blockquote').count(), 0)
+      if (process.env.APPROVAL_SCREENSHOTS) {
+        await page.screenshot({
+          path: join(process.env.APPROVAL_SCREENSHOTS, 'runwove-receipt.png'),
+          fullPage: true,
+        })
+      }
+      await page.setViewportSize({ width: 390, height: 844 })
+      assert.ok(await page.evaluate<boolean>('document.documentElement.scrollWidth <= window.innerWidth'))
+      await page.getByRole('button', { name: '已核对服务记录，解除等待' }).click()
+      await page.getByText('已解除等待，未重发试音请求').waitFor()
+    }
     else if (pathname === '/approval') {
       const sample = process.env.DECISION !== 'bind'
       const action = page.getByRole('button', {
@@ -165,7 +180,7 @@ async function smoke() {
     await checkBrowser('bind')
     run = cli('status', '--project', demo)[0]
     assert.equal(run.bindings[alias], '@runwove/minimax-speech')
-    const sample = [
+    const sample = () => [
       'provider',
       'sample',
       alias,
@@ -181,15 +196,36 @@ async function smoke() {
       ...args(),
     ]
     env.DECISION = 'cancel'
-    assert.deepEqual(cli(...sample), [
+    assert.deepEqual(cli(...sample()), [
       { status: 'ready' },
       { status: 'cancelled' },
     ])
     await checkBrowser('cancel')
     const sent = join(env.RUNWOVE_HOME, 'sent')
     await assert.rejects(readFile(sent), { code: 'ENOENT' })
+    env.DECISION = 'offline'
+    assert.deepEqual(cli(...sample()), [
+      { status: 'ready' },
+      { status: 'check_required' },
+    ])
+    await checkBrowser('offline')
+    run = cli('status', '--project', demo)[0]
+    assert.equal(run.unresolved.status, 'unknown')
+    env.DECISION = 'reconcile'
+    assert.deepEqual(cli('provider', 'reconcile', ...args()), [
+      { status: 'ready' },
+      { status: 'acknowledged', revision: run.revision + 1 },
+    ])
+    await checkBrowser('reconcile')
+    const [cleared] = cli('status', '--project', demo, '--verify')
+    assert.equal(cleared.runId, run.runId)
+    assert.equal(cleared.unresolved, undefined)
+    assert.equal(cleared.pending, undefined)
+    assert.equal(cleared.revision, run.revision + 1)
+    await assert.rejects(readFile(sent), { code: 'ENOENT' })
+    run = cleared
     env.DECISION = 'sample'
-    assert.deepEqual(cli(...sample), [
+    assert.deepEqual(cli(...sample()), [
       { status: 'ready' },
       { status: 'sampled', revision: run.revision + 1 },
     ])
@@ -199,7 +235,7 @@ async function smoke() {
     assert.equal(after.runId, run.runId)
     assert.equal(after.pending.id, 'voicePreview')
     assert.equal(after.pending.status, 'pending')
-    console.log('Desktop smoke passed: xdg-open, private URLs, save, resume, cancel, grant and mocked sample.')
+    console.log('Desktop smoke passed: xdg-open, private URLs, save, resume, cancel, grant, receipt review and mocked sample.')
   }
   finally {
     await rm(home, { recursive: true, force: true })

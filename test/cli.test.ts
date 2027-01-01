@@ -50,3 +50,10 @@ it.each(['--no-open', '--allow=plan', '--config=text=raw'])('rejects noninteract
   expect(result.stderr).toContain('本机页面确认')
   expect(result.stdout).toBe('')
 })
+
+it('requires local review for receipt reconciliation', () => {
+  const result = cli('provider', 'reconcile', '--project', 'missing-directory', '--revision', '1', '--request', 'test-id', '--allow=plan')
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('本机页面确认')
+  expect(result.stdout).toBe('')
+})

@@ -4,7 +4,7 @@ import { addMiniMax, bindProvider, listProviders, previewLocalSpeech, removeProv
 
 type Cursor = Pick<Request, 'runId' | 'requestId' | 'revision'>
 interface Binding { alias: string, connection: string, allow?: string }
-type Sample = Cursor & SpeechSample & { allow?: string, activated?: boolean, acknowledge?: string }
+type Sample = Cursor & SpeechSample & { allow?: string, activated?: boolean, acknowledge?: string, receiptId?: string }
 
 export async function saveConnection(input: unknown) {
   if (!input || typeof input !== 'object' || !('secret' in input) || !('storage' in input)
@@ -50,7 +50,7 @@ export function registerProviders(app: Hono, root: (projectId: string) => Promis
   app.post('/api/providers/:id/sample', async (c) => {
     const projectId = c.req.param('id')
     const path = await root(projectId)
-    const { alias, id, from, text, requestId, revision, runId, allow, activated, acknowledge } = await c.req.json<Sample>()
+    const { alias, id, from, text, requestId, revision, runId, allow, activated, acknowledge, receiptId } = await c.req.json<Sample>()
     const cursor = {
       projectId,
       runId,
@@ -59,9 +59,11 @@ export function registerProviders(app: Hono, root: (projectId: string) => Promis
     }
     const sample = { alias, id, from, text }
     if (typeof acknowledge === 'string') {
+      if (typeof receiptId !== 'string')
+        throw new TypeError('请刷新试音记录后重新核对')
       return c.json(await updateRun(path, {
         ...cursor,
-        action: { type: 'acknowledge-speech', planId: acknowledge },
+        action: { type: 'acknowledge-speech', planId: acknowledge, receiptId },
       }))
     }
     if (![alias, id, from, text].every(v => typeof v === 'string' && v.length > 0 && v.length <= 300))

@@ -2,9 +2,11 @@ import type { Request } from './run'
 import type { SpeechExcerpt } from './speech'
 import { openProject, projectRun } from './project'
 import { bindProvider, previewLocalSpeech, sendLocalSpeech } from './providers'
+import { updateRun } from './run'
 import { unsettledSpeech } from './speech'
 
 export type ApprovalRequest = Pick<Request, 'revision' | 'requestId'> & (
+  | { kind: 'reconcile' }
   | { kind: 'bind', alias: string, connection: string }
   | ({ kind: 'sample' } & SpeechExcerpt)
 )
@@ -23,16 +25,44 @@ export async function openProviderApproval(project: string, request: ApprovalReq
   }
   if (request.requestId !== requestId || request.revision !== revision)
     throw new Error('项目进度已变化，请重新读取 status')
-  if (run.status !== 'active' || run.artifacts.some(a => a.status === 'pending') || await unsettledSpeech(ctx, run))
-    throw new Error('请先恢复运行、完成审阅并核对试音记录')
-
-  const { alias } = request
+  const receipt = await unsettledSpeech(ctx, run)
   const context = {
     project: ctx.title,
     root: ctx.root,
     workflow,
     revision,
   }
+  if (request.kind === 'reconcile') {
+    if (!receipt || run.status !== 'active')
+      throw new Error('未找到当前运行待核对的试音记录')
+    // Keep transcript timestamps, credentials and the rest of the project off the page.
+    const { planId, receiptId, startedAt, status, output, quote, usage, reviewUsage } = receipt
+    const plan = {
+      planId,
+      startedAt,
+      status,
+      output,
+      quote,
+      usage,
+      reviewUsage,
+    }
+    return {
+      info: { ...context, kind: 'reconcile' as const, plan },
+      async confirm() {
+        const state = await updateRun(ctx.root, {
+          ...cursor,
+          action: { type: 'acknowledge-speech', planId, receiptId },
+        })
+        if (!state.receipt)
+          throw new Error('未找到核对回执')
+        return { status: 'acknowledged' as const, revision: state.receipt.revision }
+      },
+    }
+  }
+
+  if (run.status !== 'active' || run.artifacts.some(a => a.status === 'pending') || receipt)
+    throw new Error('请先恢复运行、完成审阅并核对试音记录')
+  const { alias } = request
   const plan = request.kind === 'bind'
     ? await bindProvider(ctx.root, alias, request.connection)
     : await previewLocalSpeech(ctx.root, {

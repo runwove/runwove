@@ -4,6 +4,7 @@ import { AudioLines } from '@lucide/vue'
 import { computed, ref, shallowRef } from 'vue'
 import { api } from './client'
 import ProviderDecision from './ProviderDecision.vue'
+import SpeechReceipt from './SpeechReceipt.vue'
 
 const props = defineProps<{ item: Run['speech'][number], run: Run, busy: boolean }>()
 const emit = defineEmits<{ work: [task: () => Promise<void>], display: [state: Run], connect: [] }>()
@@ -79,16 +80,13 @@ function submit(activated: boolean) {
     <summary>
       <span class="inline-flex gap-2 items-center align-middle"><AudioLines />配音服务 · {{ authorized ? 'MiniMax 已授权' : '待配置' }}</span>
     </summary>
-    <div v-if="run.unresolved" class="grid gap-3 mt-3">
-      <p>试音结果需核对 · {{ run.unresolved.status }} · {{ run.unresolved.output }}</p>
-      <p v-if="run.unresolved.usage">
-        服务返回 {{ run.unresolved.usage.characters }} 个计费字符，{{ run.unresolved.usage.voices }} 个计费音色。
-      </p>
-      <p>请核对 MiniMax 账单和本机音频。解除等待不会重发请求或通过音频。</p>
-      <button :disabled="busy" @click="apply('sample', { acknowledge: run.unresolved.planId })">
-        已核对服务记录，解除等待
-      </button>
-    </div>
+    <SpeechReceipt
+      v-if="run.unresolved"
+      class="mt-3"
+      :receipt="run.unresolved"
+      :busy="busy"
+      @confirm="apply('sample', { acknowledge: run.unresolved.planId, receiptId: run.unresolved.receiptId })"
+    />
     <div v-else class="grid gap-3 mt-3">
       <p v-if="run.pending">
         请先审阅当前产物。

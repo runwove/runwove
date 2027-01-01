@@ -9,6 +9,8 @@ globalThis.fetch = async (url, init) => {
   assert.equal(init.redirect, 'error')
   assert.match(init.headers.Authorization, /^Bearer test-/)
   assert.equal(JSON.parse(init.body).text, '试音内容')
+  if (process.env.DECISION === 'offline')
+    throw new Error('Simulated interruption')
   await writeFile(join(process.env.RUNWOVE_HOME, 'sent'), 'sent', { flag: 'wx' })
   const frame = {
     base_resp: { status_code: 0 },

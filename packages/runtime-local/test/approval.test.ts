@@ -206,3 +206,54 @@ it('only dispatches once on double click and stops on an ambiguous outcome', asy
     ...selection,
   })).rejects.toThrow('核对')
 })
+
+it('only releases a reviewed receipt, without replaying audio or exposing transcripts', async () => {
+  await authorize()
+  const request = {
+    ...cursor(),
+    kind: 'reconcile' as const,
+  }
+  await expect(openProviderApproval(root, request)).rejects.toThrow('待核对')
+  const sample = await page({
+    ...cursor(),
+    ...selection,
+  })
+  await sample.post({ planId: sample.planId, activated: true })
+  const receipt = (await status(root)).unresolved!
+  expect(receipt.startedAt).toBeDefined()
+  const stale = await page(request)
+  const { receiptId, ...original } = receipt
+  const file = join(root, '.runwove', `speech-${current.requestId}.json`)
+  // Simulate the provider completing after the browser read the initial dispatch.
+  await writeFile(file, JSON.stringify({
+    ...original,
+    status: 'received',
+    words: [
+      { text: 'hidden transcript', start: 0, end: 1 },
+    ],
+  }))
+  expect((await status(root)).unresolved?.receiptId).not.toEqual(receiptId)
+  await stale.post({ planId: receipt.planId })
+  expect(await stale.result).toEqual({ status: 'check_required' })
+  expect((await status(root)).revision).toBe(current.revision)
+
+  const check = await page(request)
+  const body = await (await check.app.request('/api/approval', { headers })).text()
+  expect(body).not.toContain('hidden transcript')
+  expect(body).not.toContain('private topic')
+  expect(JSON.parse(body).plan.status).toBe('received')
+  expect((await check.post({ planId: receipt.planId, activated: true })).status).toBe(400)
+  await check.app.request('/api/approval/cancel', { headers, method: 'POST' })
+  expect(await check.result).toEqual({ status: 'cancelled' })
+  expect((await status(root)).unresolved?.planId).toBe(receipt.planId)
+  const retry = await page(request)
+  await retry.post({ planId: receipt.planId })
+  expect(await retry.result).toEqual({ status: 'acknowledged', revision: current.revision + 1 })
+  expect((await retry.post({ planId: receipt.planId })).status).toBe(409)
+  const after = await status(root)
+  expect(after.unresolved).toBeUndefined()
+  expect(after.pending).toBeUndefined()
+  expect(after.runId).toBe(current.runId)
+  expect(after.artifacts).toEqual(current.artifacts)
+  expect(network).toHaveBeenCalledTimes(1)
+})
