@@ -136,8 +136,14 @@ export async function writeZip(archive: string, files: { path: string, source: s
   const zip = new ZipFile()
   const writer = createWriteStream(archive, { flags: 'wx', mode: 0o600 })
   zip.on('error', err => writer.destroy(err))
+  // Keep temporary file timestamps and permissions out of the distributed archive.
+  const metadata = {
+    mtime: new Date(2000, 0, 1),
+    forceDosTimestamp: true,
+    mode: 0o100644,
+  }
   for (const file of files)
-    zip.addFile(file.source, file.path)
+    zip.addFile(file.source, file.path, metadata)
   const finished = pipeline(zip.outputStream, writer)
   zip.end()
   await finished

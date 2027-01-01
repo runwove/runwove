@@ -46,6 +46,7 @@ const help = `Runwove · 本地工作流
   --input key=value   提供普通输入，可重复
   --config key=value  覆盖普通配置，可重复
   --json              输出结构化结果
+  --version, -v       显示 CLI 版本
   --help              查看用法`
 
 function fields(entries: string[] = []) {
@@ -107,6 +108,7 @@ async function main() {
     allowPositionals: true,
     options: {
       help: { type: 'boolean', short: 'h' },
+      version: { type: 'boolean', short: 'v' },
       json: { type: 'boolean' },
       port: { type: 'string' },
       once: { type: 'boolean' },
@@ -129,6 +131,14 @@ async function main() {
     },
   })
   const [command, source = '.'] = positionals
+  if (values.version) {
+    const { readFile } = await import('node:fs/promises')
+    const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+    console.log(values.json
+      ? JSON.stringify({ version })
+      : version)
+    return
+  }
   if (values.help) {
     console.log(help)
     return

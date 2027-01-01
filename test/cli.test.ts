@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { expect, it } from 'vitest'
 
@@ -27,4 +28,11 @@ it('accepts a topic containing spaces and exits successfully', () => {
   const ok = cli('doctor', 'examples/video-production', '--input', 'topic=Flash Share')
   expect(ok.status).toBe(0)
   expect(JSON.parse(ok.stdout).ready).toBe(true)
+})
+
+it('reports the installed CLI version without opening the workbench', () => {
+  const { version } = JSON.parse(readFileSync('packages/cli/package.json', 'utf8'))
+  const result = cli('-v')
+  expect(result.status).toBe(0)
+  expect(JSON.parse(result.stdout)).toEqual({ version })
 })

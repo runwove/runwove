@@ -4,7 +4,11 @@ Runwove 是一个开发中的 AI 工作流封装库和开放平台。开发者�
 
 ## 本地试用
 
-需要 Node.js 24.11+（24.x）或 26+，以及 pnpm。以下命令在仓库根目录执行。
+需要 Node.js 24.11+（24.x）或 26+，以及 pnpm 12。当前 npm 包尚未公开发布。
+
+**已有本机预览包**时，解压到独立目录，在该目录执行 `pnpm install --ignore-scripts`，再执行 `pnpm exec runwove`。首次安装需要联网获取第三方依赖。详见[预览版说明](scripts/preview.md)。
+
+**从源码启动**时，在仓库根目录执行以下命令。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -167,7 +171,7 @@ pnpm dev artifact show final --at "$AT" --project ./demo --output 旧版.mp4
 
 使用 `bundle <产物ID> --from <上游ID>` 预览，核对文件列表和授权范围后，向同一条命令追加 `--allow <planId> --revision <revision> --request <requestId>`。本地工具只读取计划中的已审快照，不执行工作流脚本。生成的 ZIP 也须审阅。计划 ID 用来检验选择是否一致，不能代替用户授权。
 
-项目目录中的 `.runwove/` 保存运行状态与产物快照，可能包含私人资料，请勿随工作流发布。普通输入和配置明文存储。当前原型不接收凭据。运行时负责登记工作台产生的文件，资源包里的脚本不会自动执行。
+项目目录中的 `.runwove/` 保存运行状态与产物快照，可能包含私人资料，请勿随工作流发布。普通输入和配置明文存储。模型凭据只通过本机的服务连接页面录入。运行时负责登记工作台产生的文件，资源包里的脚本不会自动执行。
 
 构建后执行 `pnpm smoke:video` 可用临时目录测试无配音交付流程。测试依赖 FFmpeg（含 drawtext 和 mpeg4） 和 FFprobe，由测试脚本创建 2 秒标题卡、模拟审阅并校验导出文件，完成后清理。
 
@@ -185,6 +189,14 @@ pnpm dev memory remove 开场 --project ./demo
 默认只读写项目内的 `.runwove/memory.md`。可选范围为 `user`、`workflow`、`group` 和 `project`。仅在明确需要共享偏好时使用 `resolve`，同名条目按项目、指定组、工作流、用户的顺序取值并标明来源。工作流范围以本地包名区分，跨版本共享。项目组按调用参数选取，不自动读取同名文件夹。
 
 各范围独立保存 Markdown，以 `## 名称` 分节。名称使用文字、数字、下划线和短横线，单个范围上限 64 KiB。可以用 `list --json` 导出所选范围。记忆仅用于创作偏好，不存储密钥、授权或运行进度。
+
+## 独立安装与发布检查
+
+- `pnpm package:preview` 构建并核对四个 npm 包，在 `dist/preview-*` 写入安装说明、本地包和相对路径配置。可将整个新目录复制到另一台机器。目录中的 `runwove` 是工作台程序，内置的 `web/example.zip` 只包含视频工作流源文件。
+- 构建后运行 `pnpm smoke:package`。在 Linux 上用临时注册表和空的用户目录实际执行 `pnpm dlx runwove`，通过本机 Web 导入示例，再用 CLI 和 MCP 查找同一版本。测试会从 npm 下载第三方依赖。
+- 维护者确认 npm 发布权限及四个包对应的 Trusted Publisher 配置后，才运行 `pnpm release`。bumpp 同步工作区版本、签名提交并推送签名标签。只有 `v*` 标签触发 [release.yaml](.github/workflows/release.yaml)。发布前核对版本、公开包名单、依赖和文件范围，拒绝占位版本 `0.0.0`。预发布版本使用 `next`，稳定版本使用 `latest`。
+
+本仓库采用 [MIT 许可证](LICENSE)。第三方工作流的授权由各自作者声明。
 
 ## 产品方向
 

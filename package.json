@@ -4,6 +4,17 @@
   "version": "0.0.0",
   "private": true,
   "packageManager": "pnpm@12.31.0",
+  "description": "Runwove local workflow tools and workbench",
+  "author": "Runwove contributors",
+  "license": "MIT",
+  "homepage": "https://github.com/runwove/runwove#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/runwove/runwove.git"
+  },
+  "bugs": {
+    "url": "https://github.com/runwove/runwove/issues"
+  },
   "engines": {
     "node": "^24.11.0 || >=26"
   },
@@ -20,9 +31,11 @@
     "lint:fix": "eslint --cache --fix",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
     "prepare": "simple-git-hooks",
-    "release": "bumpp -r",
+    "release": "bumpp",
     "smoke:mcp": "esno scripts/smoke-mcp.ts",
-    "smoke:author": "esno scripts/smoke-author.ts"
+    "smoke:author": "esno scripts/smoke-author.ts",
+    "package:preview": "pnpm build && esno scripts/preview.ts",
+    "smoke:package": "esno scripts/smoke-package.ts"
   },
   "devDependencies": {
     "@antfu/eslint-config": "^11.0.0",

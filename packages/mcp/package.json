@@ -2,10 +2,17 @@
   "name": "@runwove/mcp",
   "type": "module",
   "version": "0.0.0",
+  "description": "Runwove stdio MCP server for local workflow handoffs",
+  "author": "Runwove contributors",
+  "license": "MIT",
+  "homepage": "https://github.com/runwove/runwove#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/runwove/runwove.git",
     "directory": "packages/mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/runwove/runwove/issues"
   },
   "publishConfig": {
     "access": "public"

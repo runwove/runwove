@@ -45,9 +45,13 @@ fs.writeFileSync('node_modules/example.js', 'original')
 }
 
 it('keeps generated video and dependency caches out of the workflow archive', async () => {
-  await writeFile(join(source, '成片.mp4'), 'local')
+  const before = await packWorkflow(source, join(root, 'before.zip'))
+  for (const path of ['文稿.md', '分镜.md', '成片.mp4'])
+    await writeFile(join(source, path), 'local')
   await writeFile(join(source, '.npmrc'), 'private')
   const result = await packWorkflow(source, join(root, 'source.zip'))
+  expect(result.digest).toBe(before.digest)
+  expect(await readFile(result.path)).toEqual(await readFile(before.path))
   expect(result.files).toEqual([
     'WORKFLOW.md',
     'package.json',
