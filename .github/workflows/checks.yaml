@@ -27,19 +27,25 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm check
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm test
       - run: pnpm build
       - run: pnpm smoke:mcp
       - run: pnpm smoke:package
-      - name: Check local settings and scoped views
+      - name: Locate Chromium for browser tests
         if: matrix.node == 24
         run: |
           if command -v google-chrome >/dev/null; then
-            export PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(command -v google-chrome)"
+            echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=$(command -v google-chrome)" >> "$GITHUB_ENV"
           else
             pnpm exec playwright-core install chromium
           fi
-          pnpm smoke:view
-          pnpm smoke:web
-          pnpm smoke:desktop
-          pnpm smoke:author
+      - run: pnpm smoke:view
+        if: matrix.node == 24
+      - run: pnpm smoke:web
+        if: matrix.node == 24
+      - run: pnpm smoke:desktop
+        if: matrix.node == 24
+      - run: pnpm smoke:author
+        if: matrix.node == 24
