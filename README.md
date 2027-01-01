@@ -58,15 +58,28 @@ pnpm dev doctor examples/video-production --input topic="Flash Share" --stage na
 
 `validate` 检查 v1 Host 清单、阶段和本地引用。`doctor` 按当前阶段区分阻塞项与稍后需要的配置。只做静态检查，不执行包中脚本或发起付费请求。示例默认启用语音合成，尚未接入的能力会在对应阶段报告缺口。普通字段可重复传入 `--input key=value` 和 `--config key=value`，不要传入密钥。
 
-运行时的 `resolveCapability` 按能力 ID、契约版本、指定工具和模型实际支持的全部特性筛选候选。外部工具需由宿主提供已选实现和当前工作流的授权检查。原绑定改变时不会自动换用其他服务。当前 CLI 内置 ZIP 工具，配音匹配仅用模拟数据验证，未接入真实服务。
+运行时的 `resolveCapability` 按能力 ID、契约版本、指定工具和模型实际支持的全部特性筛选候选。Local 内置 ZIP 工具和 MiniMax 试音适配器。其他外部工具需由宿主提供已选实现和当前工作流的授权检查。原绑定改变时不会自动换用其他服务。
 
 使用 `--json` 可供工作台解析。退出码 0 表示通过，1 表示命令或数据错误，2 表示当前阶段仍有阻塞项。运行 `pnpm check` 检查类型、代码风格和测试，`pnpm build` 构建后可用 `node packages/cli/bin/runwove.mjs --help` 查看命令。
 
 宿主接入 `@runwove/runtime-local` 时可向 `startRun`、`status` 和 `updateRun` 提供 `ToolAccess`。从 `candidates` 选择实现，经用户确认后回交 `{ type: 'bind', alias, offer }`。项目只存工具、契约、模型和连接的标识。恢复时重新向宿主核对授权，缺少原工具不会自动换服务。更换绑定会使对应阶段及下游产物待复核。单次试音、费用和外发仍需另行确认。
 
+### 在浏览器配置 MiniMax 试音
+
+1. 本地 Web 打开「服务连接」，填写中国区 MiniMax API Key，保存到系统凭据存储。保存过程不发起服务请求。「本机可用」只表示当前进程可读取凭据，尚未验证账号、余额或音色权限。请勿把 Key 发给 AI、写入工作流或作为命令参数。
+2. 视频项目选择 `synthesize`，填写已激活并有权使用的音色 ID。在项目的「配音服务」检查连接、工作流版本、工具、模型和接收方，再授权当前项目。已确认文稿后，让会话进入 `narration` 阶段，刷新页面。
+3. 选择通过审阅的文稿和试音产物，填写不超过 300 个 UTF-16 代码单元的单行原文。预览时核对发送片段、音色、语速、接收方和费用。仅在确认已激活音色并点击付费试音后，Local 才向 MiniMax 发送一次合成请求。成功后回到原项目审阅 WAV。整片配音、克隆和投稿不在授权范围内。
+4. 在项目中可撤销本项目的授权。更换密钥时添加新连接，重新绑定后移除旧连接。移除连接会删除本机密钥并撤销该连接的所有授权，保留项目、已生成文件和服务商账号。需要在服务端使旧 Key 失效时，请在服务商控制台撤销。
+
+`pnpm dev provider list --json` 查看本机连接、可读状态和授权数量。默认用系统密钥服务。Linux 需要 Secret Service，或显式选择 Linux 内核密钥环。后者需要 Web、MCP、CLI 用同一密钥会话，重启后需重新添加连接。无桌面服务的 Linux 可先用 `keyctl session -` 启动独立 shell，在其中启动各入口。系统存储不可用时不写明文。调试工作区使用独立的凭据命名空间，正式项目需要另行配置。
+
+试音使用 [MiniMax 同步合成](https://platform.minimax.cn/docs/api-reference/speech-t2a-http) 的 Speech 2.8 HD、流式单声道 PCM 和词级字幕。当前按[中国区公开定价](https://platform.minimax.cn/docs/pricing/overview)每万字符 3.50 元、每个 UTF-16 代码单元按两个计费字符保守估算。估算无法限制服务商实际扣费，价格变动、套餐或新音色激活可能影响账单。响应缺少用量、超出估算、出现新音色费用或缺少词级时间戳时暂停，核对服务记录后手动解除等待。请求结果不明时不自动重发。
+
+验证可运行 `pnpm smoke:provider`，Linux 上使用 `keyctl session - pnpm smoke:provider`。测试需要 Chromium 和可用的系统凭据存储，写入临时测试值，将试音网络请求替换为本地模拟响应，不使用真实账号。真实付费合成尚未验证。
+
 ### 宿主试音接口
 
-视频样例可由可信宿主在 `ToolAccess.speech` 提供试音适配器。仓库测试使用虚拟账号和静音 WAV，不提供真实服务连接。CLI 不接收 API Key。
+视频样例可由可信宿主在 `ToolAccess.speech` 提供试音适配器。CLI 不接收 API Key。默认 CLI 和 MCP 不提供付费派发操作。
 
 1. `previewSpeech(project, sample, access)` 核对当前阶段、已审文稿原文、音色、语速和工具绑定。每次选一行中的一段，最多 300 个 UTF-16 代码单元。适配器的 `quote` 必须在本地估算，禁止外发。展示原文、接收方、币种和上限。金额用百万分之一货币单位表示。
 2. 获得用户本次授权后，通过 `updateRun` 提交 `{ type: 'speech', ...sample, allow: plan.planId }`。适配器须遵守指定的接收方和费用上限，并用请求 ID 防止重复调用。返回的 WAV 及按需提供的词级时间戳通过基本检查后，音频进入待审状态。

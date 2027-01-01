@@ -8,6 +8,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { registerDeveloper } from './development'
 import { imports } from './imports'
+import { registerProviders } from './providers'
 
 async function projectRoot(id: string) {
   const rows = (await listProjects(id)).filter(row => row.projectId === id && row.available)
@@ -66,6 +67,7 @@ export function createApp(root: string, token: string, host: () => string, devel
   const stop = development
     ? registerDeveloper(app, development)
     : undefined
+  registerProviders(app, projectRoot)
   app.get('/api/library', async c => c.json({
     projects: await listProjects(),
     workflows: await listWorkflows(),

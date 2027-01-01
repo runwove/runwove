@@ -45,6 +45,8 @@ export interface SpeechAdapter {
     wav: Uint8Array
     duration: number
     words?: Word[]
+    usage?: { characters: number, voices: number }
+    reviewUsage?: boolean
   }>
 }
 
@@ -65,6 +67,11 @@ const receiptSchema = T.Object({
     maximumMicros: T.Integer(),
   }),
   duration: T.Optional(T.Number()),
+  usage: T.Optional(T.Object({
+    characters: T.Integer({ minimum: 0 }),
+    voices: T.Integer({ minimum: 0 }),
+  })),
+  reviewUsage: T.Optional(T.Boolean()),
   words: T.Optional(T.Array(T.Object({
     text: T.String(),
     start: T.Number(),
@@ -219,15 +226,28 @@ export async function synthesizeSample(ctx: Project, run: Run, workflow: Workflo
   if (!(wav instanceof Uint8Array) || wav.byteLength <= 44 || wav.byteLength > 16 * 1024 * 1024)
     throw new Error('试音音频大小无效，请核对服务回执')
   await writeFile(output, wav, { flag: 'wx', mode: 0o600 })
+  const usage = result.usage
+    ? { characters: result.usage.characters, voices: result.usage.voices }
+    : undefined
+  if (result.reviewUsage) {
+    await atomicWrite(record, JSON.stringify({
+      ...receipt,
+      usage,
+      reviewUsage: true,
+      status: 'incompatible',
+    }))
+    throw new Error('服务用量缺失或超出试音估算，请核对费用。音频和回执已保留')
+  }
   const ok = Number.isFinite(duration) && duration > 0 && validWords(words, duration, input.text)
   if (!Number.isFinite(duration) || duration <= 0 || (plan.timestamps && !ok)) {
-    await atomicWrite(record, JSON.stringify({ ...receipt, status: 'incompatible' }))
+    await atomicWrite(record, JSON.stringify({ ...receipt, usage, status: 'incompatible' }))
     throw new Error('时长或词级时间戳无效，已保留试音文件和回执')
   }
   await submit(ctx, run, workflow.manifest, sample.id, plan.output, [sample.from])
   await atomicWrite(record, JSON.stringify({
     ...receipt,
     status: 'received',
+    usage,
     duration,
     words: ok
       ? words!.map(({ text, start, end }) => ({ text, start, end }))

@@ -90,7 +90,7 @@ function submit() {
         <input v-else v-model="values[`${group}.${key}`]" :required="item.required" :placeholder="item.description ?? item.type">
       </label>
     </template>
-    <small v-if="manifest.name === 'video-production'">选择 none 跳过配音。synthesize 需要另行接入语音服务。</small>
+    <small v-if="manifest.name === 'video-production'">选择 none 跳过配音。synthesize 可在项目中单独授权 MiniMax，使用已激活的音色。</small>
     <small>仅填写普通参数。请勿在此输入密钥或账号凭据。</small>
     <p v-if="invalid" role="alert">
       {{ invalid }}

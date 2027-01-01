@@ -11,6 +11,7 @@ const help = `Runwove · 本地工作流
   runwove install <目录或 ZIP>          预览安装，确认后附加 --allow 计划ID
   runwove prepare <名称@版本>           预览依赖环境，确认后附加 --allow 计划ID
   runwove uninstall <名称@版本>         预览卸载，确认后附加 --allow 计划ID
+  runwove provider list                查看本机服务连接和凭据可用状态
   runwove list                          列出已安装工作流
   runwove pack <目录> --output <文件>   打包工作流 ZIP
   runwove validate [目录或 runwove.yaml]  校验 Host 清单与文件引用
@@ -213,6 +214,8 @@ async function main() {
     inputs: fields(values.input),
     config: fields(values.config),
   }
+  if (command === 'provider' && source === 'list' && positionals.length === 2)
+    return print(await local.listProviders())
   if (command === 'artifact') {
     const id = positionals[2]
     if (source === 'list' && positionals.length === 2)

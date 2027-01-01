@@ -12,6 +12,7 @@ import { pinTool, projectCapability, sameBinding } from './capabilities'
 import { bundle, planArchive } from './delivery'
 import { trackProject } from './discovery'
 import { diagnose, resolveValues } from './doctor'
+import { providerAccess, speechRequirements } from './profile'
 import { mutate, openProject, projectRun } from './project'
 import { openInstalled } from './registry'
 import { synthesizeSample, unsettledSpeech } from './speech'
@@ -54,8 +55,17 @@ export function assignments(workflow: Workflow, options: Options) {
 }
 
 async function describe(ctx: Project, run: Run, workflow: Workflow, verify: boolean, access?: ToolAccess) {
+  access ??= await providerAccess(ctx, run, workflow)
   const pending = run.artifacts.find(a => a.status === 'pending')
   const report = await diagnose(workflow, run, { run, access })
+  const speech = speechRequirements(workflow, run)
+    .map(([alias, req]) => ({
+      alias,
+      stage: req.stage,
+      outputs: Object.entries(workflow.manifest.artifacts ?? {})
+        .filter(([, item]) => item.type === 'audio' && (!item.stage || item.stage === run.stage))
+        .map(([id, item]) => ({ id, title: item.title })),
+    }))
   const modified = verify
     ? await changedFiles(ctx, currentArtifacts(run))
     : []
@@ -78,6 +88,7 @@ async function describe(ctx: Project, run: Run, workflow: Workflow, verify: bool
     findings: report.findings,
     environment: report.environment,
     bindings: report.bindings,
+    speech,
     toolPins: run.toolPins ?? {},
     candidates: report.candidates,
     modified: modified.map(a => a.id),
@@ -265,6 +276,7 @@ async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action,
   }
   if (action.type === 'speech')
     return synthesizeSample(ctx, run, workflow, action, access)
+  access ??= await providerAccess(ctx, run, workflow)
   const report = await diagnose(workflow, run, { run, access })
   if (!report.ready)
     throw new Error('当前阶段有阻塞项，请查看 status')
