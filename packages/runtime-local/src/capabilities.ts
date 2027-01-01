@@ -1,6 +1,7 @@
 import type { HostManifest } from '@runwove/schema'
 import type { ToolPin } from './project'
 import type { Installation } from './registry'
+import type { SpeechAdapter } from './speech'
 import semver from 'semver'
 
 export const archiveCapability = 'archive.create'
@@ -19,6 +20,7 @@ export interface ToolScope {
 
 export interface ToolAccess {
   offers: readonly ToolOffer[]
+  speech?: SpeechAdapter
   isAuthorized: (scope: Pick<ToolScope, 'projectId' | 'workflow'>, alias: string, offer: ToolPin) => boolean
 }
 

@@ -13,5 +13,7 @@ export { findInstalled, installWorkflow, listWorkflows, openInstalled, prepareWo
 export type { Installation } from './registry'
 export { previewBundle, readSkill, startRun, status, updateRun } from './run'
 export type { Action, Request } from './run'
+export { previewSpeech, speechReceipt } from './speech'
+export type { SpeechAdapter, SpeechSample } from './speech'
 export { loadWorkflow } from './workflow'
 export type { Workflow } from './workflow'

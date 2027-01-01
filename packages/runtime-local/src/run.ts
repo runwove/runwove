@@ -3,6 +3,7 @@ import type { Bundle } from './delivery'
 import type { Options } from './doctor'
 import type { Project, Run, ToolPin } from './project'
 import type { Installation } from './registry'
+import type { SpeechSample } from './speech'
 import type { Workflow } from './workflow'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -13,10 +14,13 @@ import { trackProject } from './discovery'
 import { diagnose, resolveValues } from './doctor'
 import { mutate, openProject, projectRun } from './project'
 import { openInstalled } from './registry'
+import { synthesizeSample, unsettledSpeech } from './speech'
 import { localFile } from './workflow'
 
 export type Action =
   | { type: 'submit', id: string, path: string, from?: string[] }
+  | { type: 'acknowledge-speech', planId: string }
+  | ({ type: 'speech', allow: string } & SpeechSample)
   | ({ type: 'bundle', allow: string } & Bundle)
   | { type: 'approve' }
   | { type: 'reject', feedback: string }
@@ -52,9 +56,10 @@ async function describe(ctx: Project, run: Run, workflow: Workflow, verify: bool
   const modified = verify
     ? await changedFiles(ctx, currentArtifacts(run))
     : []
+  const unresolved = await unsettledSpeech(ctx, run)
   const status = run.status !== 'active'
     ? run.status
-    : pending || !report.ready || modified.length
+    : unresolved || pending || !report.ready || modified.length
       ? 'waiting_user'
       : 'waiting_host'
   return {
@@ -73,6 +78,7 @@ async function describe(ctx: Project, run: Run, workflow: Workflow, verify: bool
     candidates: report.candidates,
     modified: modified.map(a => a.id),
     pending,
+    unresolved,
     feedback: run.feedback,
     artifacts: run.artifacts,
     task: status === 'waiting_host'
@@ -154,6 +160,14 @@ async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action,
     run.status = 'cancelled'
     return
   }
+  const unresolved = await unsettledSpeech(ctx, run)
+  if (action.type === 'acknowledge-speech') {
+    if (!unresolved || unresolved.planId !== action.planId)
+      throw new Error('未找到匹配的待核对试音记录')
+    return
+  }
+  if (unresolved)
+    throw new Error('已有试音请求，请先核对服务回执，禁止自动重试')
   if (action.type === 'resume') {
     run.status = 'active'
     return
@@ -241,6 +255,8 @@ async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action,
     Object.assign(run, next)
     return
   }
+  if (action.type === 'speech')
+    return synthesizeSample(ctx, run, workflow, action, access)
   const report = await diagnose(workflow, run, { run, access })
   if (!report.ready)
     throw new Error('当前阶段有阻塞项，请查看 status')

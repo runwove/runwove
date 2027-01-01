@@ -23,6 +23,14 @@ pnpm dev doctor examples/video-production --input topic="Flash Share" --stage na
 
 宿主接入 `@runwove/runtime-local` 时可向 `startRun`、`status` 和 `updateRun` 提供 `ToolAccess`。从 `candidates` 选择实现，经用户确认后回交 `{ type: 'bind', alias, offer }`。项目只存工具、契约、模型和连接的标识。恢复时重新向宿主核对授权，缺少原工具不会自动换服务。更换绑定会使对应阶段及下游产物待复核。单次试音、费用和外发仍需另行确认。
 
+### 宿主试音接口
+
+视频样例可由可信宿主在 `ToolAccess.speech` 提供试音适配器。仓库测试使用虚拟账号和静音 WAV，不提供真实服务连接。CLI 不接收 API Key。
+
+1. `previewSpeech(project, sample, access)` 核对当前阶段、已审文稿原文、音色、语速和工具绑定。每次选一行中的一段，最多 300 个 UTF-16 代码单元。适配器的 `quote` 必须在本地估算，禁止外发。展示原文、接收方、币种和上限。金额用百万分之一货币单位表示。
+2. 获得用户本次授权后，通过 `updateRun` 提交 `{ type: 'speech', ...sample, allow: plan.planId }`。适配器须遵守指定的接收方和费用上限，并用请求 ID 防止重复调用。返回的 WAV 及按需提供的词级时间戳通过基本检查后，音频进入待审状态。
+3. 用 `speechReceipt(project, requestId)` 核对结果。连接中断、结果不兼容或项目提交未完成时，`status` 返回 `unresolved`，暂停派发。人工核对服务记录、费用和文件，用户决定继续后提交 `{ type: 'acknowledge-speech', planId }`。这只解除等待，不会重发或批准试音。再次试音需要新计划和单独授权。
+
 ## 打包与安装
 
 ```sh
