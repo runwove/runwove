@@ -4,10 +4,25 @@ Runwove 是一个开发中的 AI 工作流封装库和开放平台。开发者�
 
 ## 本地试用
 
-需要 Node.js 24.11+（24.x）或 26+，以及 pnpm。仓库中的 [视频制作样例](examples/video-production/runwove.yaml) 可直接校验和诊断。
+需要 Node.js 24.11+（24.x）或 26+，以及 pnpm。以下命令在仓库根目录执行。
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm build
+pnpm dev
+```
+
+打开终端输出的完整链接，按 Ctrl+C 停止服务。构建后的 CLI 也可用 `node packages/cli/bin/runwove.mjs` 直接启动，用 `--port 4321` 指定端口。服务只监听 `127.0.0.1`，默认使用随机端口。无需云端账号。每次启动时生成的链接只供当前用户使用，浏览器会从地址栏移除凭证并保存在当前标签页。
+
+1. 在「工作流」预览内置的[视频制作示例](examples/video-production/runwove.yaml)，或从本机选择工作流 ZIP。核对内容和权限后确认导入。导入预览 10 分钟后过期。
+2. 选择已安装的版本，填写项目名称与视频主题。无配音试用请选择 `none`。项目保存在 `$RUNWOVE_HOME/projects/`，默认在 `~/.runwove/projects/`。已有外部项目可通过 CLI 的 `project index` 登记。
+3. 在已安装 [Runwove Skill](https://github.com/runwove/skills) 且能访问相同本机目录的工作台中说“继续本地项目「项目名称」”。会话负责创作。回到浏览器刷新可查看当前运行、预览和另存各次修订、通过或退回待审产物，也可以暂停和恢复。浏览器与 CLI 共享项目记录。页面不会自动调用模型或把产物发到云端。
+
+首次使用前运行 `pnpm build`，修改界面后重新构建。开发时可运行 `pnpm smoke:web` 通过独立临时项目验证浏览器与 CLI 的协作。需要 Chromium，可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` 指定可执行文件。
+
+### 校验和诊断
+
+```sh
 pnpm dev validate examples/video-production
 pnpm dev doctor examples/video-production --input topic="Flash Share" --json
 pnpm dev doctor examples/video-production --input topic="Flash Share" --stage narration --config voiceMode=none

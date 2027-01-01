@@ -15,7 +15,8 @@
   },
   "files": [
     "bin",
-    "dist"
+    "dist",
+    "web"
   ],
   "engines": {
     "node": "^24.11.0 || >=26"
@@ -24,7 +25,12 @@
     "build": "obuild ./src/index.ts"
   },
   "dependencies": {
+    "@hono/node-server": "^2.2.0",
     "@runwove/runtime-local": "workspace:*",
-    "@runwove/schema": "workspace:*"
+    "@runwove/schema": "workspace:*",
+    "hono": "^5.0.7"
+  },
+  "devDependencies": {
+    "runwove-local": "workspace:*"
   }
 }

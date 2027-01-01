@@ -4,6 +4,7 @@ import { parseArgs } from 'node:util'
 
 const help = `Runwove · 本地工作流
 
+  runwove [--port 端口]                启动本机 Web 工作台
   runwove install <目录或 ZIP>          预览安装，确认后附加 --allow 计划ID
   runwove uninstall <名称@版本>         预览卸载，确认后附加 --allow 计划ID
   runwove list                          列出已安装工作流
@@ -102,6 +103,7 @@ async function main() {
     options: {
       help: { type: 'boolean', short: 'h' },
       json: { type: 'boolean' },
+      port: { type: 'string' },
       output: { type: 'string' },
       stage: { type: 'string' },
       project: { type: 'string' },
@@ -119,8 +121,21 @@ async function main() {
     },
   })
   const [command, source = '.'] = positionals
-  if (values.help || !command) {
+  if (values.help) {
     console.log(help)
+    return
+  }
+  if (!command) {
+    if (Object.keys(values).some(key => !['port', 'json'].includes(key)))
+      throw new Error('请指定子命令，使用 runwove --help 查看用法')
+    const port = Number(values.port ?? 0)
+    if (!Number.isInteger(port) || port < 0 || port > 65535)
+      throw new Error('端口必须为 0 至 65535 的整数')
+    const { startWeb } = await import('./web')
+    const url = await startWeb(new URL('../web/', import.meta.url), port)
+    console.log(values.json
+      ? JSON.stringify({ url })
+      : `Runwove · 本机工作台\n请在本机浏览器打开 ${url}\n链接仅供自己使用。按 Ctrl+C 停止服务。`)
     return
   }
   const local = await import('@runwove/runtime-local')

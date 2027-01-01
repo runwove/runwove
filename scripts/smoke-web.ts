@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import process from 'node:process'
+import { createInterface } from 'node:readline'
+import { chromium } from 'playwright-core'
+
+const root = await mkdtemp(join(tmpdir(), 'runwove-web-'))
+const bin = resolve('packages/cli/bin/runwove.mjs')
+const env = { ...process.env, RUNWOVE_HOME: root }
+const server = spawn(process.execPath, [bin, '--json'], {
+  env,
+  stdio: ['ignore', 'pipe', 'inherit'],
+})
+const project = join(root, 'projects', '短片测试')
+function cli(...args: string[]) {
+  return JSON.parse(execFileSync(process.execPath, [
+    bin,
+    ...args,
+    '--project',
+    project,
+    '--json',
+  ], { env, encoding: 'utf8' }))
+}
+
+try {
+  const lines = createInterface({ input: server.stdout })
+  const first = await lines[Symbol.asyncIterator]().next()
+  assert.ok(!first.done, 'Local CLI exited before printing its URL')
+  const { url } = JSON.parse(first.value)
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? chromium.executablePath() })
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(7000)
+    const errors: string[] = []
+    page.on('pageerror', e => errors.push(e.message))
+    page.on('response', async (response) => {
+      if (!response.ok())
+        errors.push(`${response.status()} ${await response.text()}`)
+    })
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await page.goto(url)
+    await button('查看视频示例').click()
+    await page.getByText('确认导入工作流').waitFor()
+    assert.equal(new URL(page.url()).hash, '')
+    await button('关闭').click()
+    assert.deepEqual(cli('list'), [])
+    await page.locator('input[type=file]').setInputFiles(resolve('packages/cli/web/example.zip'))
+    await button('确认导入').click()
+    await page.getByLabel('项目名称').fill('短片测试')
+    await page.getByLabel('视频主题').fill('本地交付')
+    await page.getByLabel('配音方式').selectOption('none')
+    await button('创建项目').click()
+    await page.getByText('等待首份产物').waitFor()
+    let state = cli('status')
+    assert.equal(state.inputs.topic, '本地交付')
+    assert.equal(state.config.voiceMode, 'none')
+    async function submit(text: string) {
+      await writeFile(join(project, 'script.md'), text)
+      cli('submit', 'script', 'script.md', '--revision', String(state.revision), '--request', state.requestId)
+      await button('刷新').click()
+      await page.getByText(text, { exact: true }).waitFor()
+    }
+    await submit('第一稿')
+    await button('退回修改').click()
+    await page.locator('textarea').fill('缩短开头')
+    await button('提交修改意见').click()
+    await page.getByText('已退回', { exact: false }).waitFor()
+    state = cli('status')
+    assert.equal(state.feedback, '缩短开头')
+    await submit('第二稿')
+    await button('确认通过').click()
+    await page.getByText('已通过', { exact: false }).waitFor()
+    assert.equal(cli('status').artifacts.at(-1).status, 'approved')
+    await button('暂停').click()
+    await button('继续运行').waitFor()
+    await page.reload()
+    await button('继续运行').click()
+    await button('暂停').waitFor()
+    assert.equal(cli('status').status, 'waiting_host')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByText('第二稿').waitFor()
+    assert.ok(await page.evaluate<boolean>('document.documentElement.scrollWidth <= window.innerWidth'))
+    assert.deepEqual(errors, [])
+    console.log('Web smoke passed: import, project, review, CLI handoff and resume.')
+  }
+  finally {
+    await browser.close()
+  }
+}
+finally {
+  server.kill()
+  await rm(root, { recursive: true, force: true })
+}

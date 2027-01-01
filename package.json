@@ -11,7 +11,8 @@
     "build": "pnpm -r run build",
     "dev": "esno packages/cli/src/index.ts",
     "smoke:video": "esno scripts/smoke-video.ts",
-    "typecheck": "tsc --noEmit",
+    "smoke:web": "esno scripts/smoke-web.ts",
+    "typecheck": "tsc --noEmit && pnpm --filter runwove-local typecheck",
     "test": "vitest run",
     "lint": "eslint --cache",
     "lint:fix": "eslint --cache --fix",
@@ -28,6 +29,7 @@
     "jiti": "^2.7.0",
     "nano-staged": "^1.0.2",
     "obuild": "^0.4.46",
+    "playwright-core": "^1.66.1",
     "simple-git-hooks": "^2.14.0",
     "typescript": "6.0.3",
     "vitest": "^5.1.2"
@@ -36,6 +38,6 @@
     "pre-commit": "pnpm exec nano-staged"
   },
   "nano-staged": {
-    "*.{js,mjs,ts,mts,json}": "eslint --cache --fix"
+    "*.{js,mjs,ts,mts,json,vue}": "eslint --cache --fix"
   }
 }

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { link, readFile, rm } from 'node:fs/promises'
 import { extname, join } from 'node:path'
-import { affectedArtifacts, copySnapshot, currentArtifacts, projectPath } from './artifacts'
+import { affectedArtifacts, copySnapshot, currentArtifacts, fileDigest, projectPath } from './artifacts'
 import { openProject, projectRun } from './project'
 import { localFile } from './workflow'
 
@@ -36,16 +36,28 @@ export async function artifactImpact(project: string, id: string) {
   }
 }
 
-export async function showArtifact(project: string, id: string, at: number, options: { runId?: string, output?: string } = {}) {
+async function lookup(project: string, id: string, at: number, runId?: string) {
   if (!Number.isSafeInteger(at) || at < 1)
     throw new Error('请用 --at 指定产物修订号')
   const ctx = await openProject(project)
-  const run = await projectRun(ctx, options.runId)
+  const run = await projectRun(ctx, runId)
   const item = run.artifacts.find(a => a.id === id && a.revision === at)
   if (!item)
     throw new Error('未找到指定产物修订')
   const info = { projectId: ctx.projectId, runId: run.runId, artifact: item }
   const source = await localFile(ctx.meta, `objects/${item.digest}`, item.size)
+  return { ctx, run, item, info, source }
+}
+
+export async function artifactSource(project: string, id: string, at: number, runId: string) {
+  const { item, info, source } = await lookup(project, id, at, runId)
+  if (await fileDigest(source) !== item.digest)
+    throw new Error('产物快照已损坏')
+  return { ...info, source }
+}
+
+export async function showArtifact(project: string, id: string, at: number, options: { runId?: string, output?: string } = {}) {
+  const { ctx, run, item, info, source } = await lookup(project, id, at, options.runId)
   if (options.output === undefined) {
     if (!item.mimeType.startsWith('text/') || item.size > 256 * 1024)
       throw new Error('请用 --output 指定项目内的新文件名')
