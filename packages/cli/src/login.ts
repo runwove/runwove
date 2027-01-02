@@ -66,6 +66,12 @@ async function device(origin: string, action: 'start' | 'exchange' | 'logout', t
     signal: AbortSignal.timeout(15000),
     redirect: 'error',
   })
+  if (response.status === 503 && response.headers.get('X-Runwove-Mode') === 'read-only') {
+    await response.body?.cancel()
+    throw new Error(action === 'logout'
+      ? '注册中心只读维护中，尚未退出登录。请稍后重试 logout'
+      : '注册中心只读维护中，请稍后重新发起登录')
+  }
   if (response.status === 410)
     throw new Error('登录请求已被拒绝或过期')
   if (!response.ok)

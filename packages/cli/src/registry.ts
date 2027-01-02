@@ -98,6 +98,8 @@ async function client() {
         throw new Error('提交冲突（HTTP 409），请重新核对工作流与提交计划')
       }
       await response.body?.cancel()
+      if (response.status === 503 && method !== 'GET' && response.headers.get('X-Runwove-Mode') === 'read-only')
+        throw new Error('注册中心只读维护中，未执行更改。请稍后重新预览并确认')
       if (response.status === 409 && method === 'DELETE')
         throw new Error('订阅已变化（HTTP 409），未执行取消。请重新查询订阅并核对目标')
       if (response.status === 404 && method === 'GET' && (path.startsWith('subscriptions/revoked?') || /^subscriptions\/revoked\/[^/]+$/.test(path)))

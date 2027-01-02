@@ -243,6 +243,8 @@ runwove setup
 2. 用 `pnpm dev whoami` 核对当前身份。CLI 将七天有效的凭据保存到系统密钥环，按 `RUNWOVE_HOME` 隔离。Linux 默认使用 Secret Service，支持显式选择 `RUNWOVE_REGISTRY_STORE=keyutils`。无法访问密钥环时停止登录。
 3. 用 `pnpm dev logout` 退出，或从网页「工作台」撤销连接。网页退出登录只影响浏览器会话。网页撤销后，切换账号前仍需用 `logout` 清理本机记录。
 
+注册中心只读维护时，有效会话仍可查询和下载已订阅版本。登录、退出、提交和订阅变更暂停。维护期间退出失败的工作台仍处于登录状态，恢复后请重新执行 `logout`。提交和订阅变更应重新预览并确认。源码版会单独提示维护状态，npm 的 `0.1.0-beta.1` 只显示 HTTP 503。
+
 工作台调用 `login <来源> --json` 时，收到首行 `pending` 立即展示核对码，等待 `connected` 回执。无桌面环境可在可信终端用 `--no-open` 查看当前请求的浏览器地址。审核账号只在网页中操作。
 
 自动化测试可以用 `RUNWOVE_REGISTRY_SESSION` 指定私有会话文件的绝对路径。文件包含服务来源 `origin` 与临时凭证 `token`，Unix 权限为 0600。此设置优先于密钥环，启用时不能执行登录和退出。请勿将会话放入工作流、项目、仓库或对话。仅允许 HTTPS 或本机 HTTP 回环地址（localhost、127.0.0.1），CLI 不跟随重定向。

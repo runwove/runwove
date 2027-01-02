@@ -49,6 +49,30 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+function readOnly() {
+  return Response.json({ error: 'registry_read_only' }, {
+    status: 503,
+    headers: { 'X-Runwove-Mode': 'read-only' },
+  })
+}
+
+it('reports maintenance without pretending a login or logout succeeded', async () => {
+  send.mockResolvedValueOnce(readOnly())
+  await expect(login(origin, ready)).rejects.toThrow('只读维护')
+  expect(password).toBeNull()
+  send.mockResolvedValueOnce(Response.json({ id, code, secret }, { status: 201 }))
+    .mockResolvedValueOnce(Response.json({ handle, token, expires }))
+  await login(origin, ready)
+  const session = password
+  send.mockResolvedValueOnce(readOnly())
+  await expect(logout()).rejects.toThrow('尚未退出登录')
+  expect(password).toBe(session)
+  expect(keyring.deleteCredential).not.toHaveBeenCalled()
+  send.mockResolvedValueOnce(new Response(null, { status: 204 }))
+  await logout()
+  expect(password).toBeNull()
+})
+
 it('keeps exchange and session credentials out of receipts and revokes the saved session', async () => {
   send.mockResolvedValueOnce(new Response(null, { status: 202 }))
     .mockResolvedValueOnce(Response.json({ handle, token, expires }))
@@ -205,6 +229,8 @@ it('only removes a verified revoked subscription under its original session and 
   await expect(removeRevoked(source, preview.planId)).rejects.toThrow('重新预览')
   password = session
   expect(send.mock.calls.some(([, init]) => init.method === 'DELETE')).toBe(false)
+  send.mockResolvedValueOnce(Response.json(item)).mockResolvedValueOnce(readOnly())
+  await expect(removeRevoked(source, preview.planId)).rejects.toThrow('只读维护')
   send.mockResolvedValueOnce(Response.json(item)).mockResolvedValueOnce(new Response(null, { status: 204 }))
   expect(await removeRevoked(source, preview.planId)).toMatchObject({ id, subscribed: false })
   expect(send.mock.lastCall?.[0]).toBe(`${origin}/v1/subscriptions/${id}`)
