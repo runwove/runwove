@@ -14,6 +14,8 @@ console.log(report.ready, report.findings)
 
 注册中心客户端在校验版本、发布者与摘要后，调用 `prepareWorkflow(source, registry)` 和 `installWorkflow(source, planId, registry)`，传入相同的 `{ origin, author }`。这两个值由可信客户端提供，运行时不会向服务发请求。普通目录与 ZIP 导入省略该参数，不能用清单内的作者声明冒充来源。使用 `installationRef(pin)` 获取指定来源的完整本机标识。
 
+已有项目用 `projectPackage(project)` 离线核对当前运行固定的包。返回 `ready` 或 `missing`，发现同版本冲突或安装损坏时抛错。缺包时用 `retainedPackage(workflow)` 查找卸载保留的本机目录，再用 `prepareWorkflow` 校验内容。安装前核对完整标识、摘要、项目和运行修订。
+
 预览导入使用 `prepareWorkflow`。向用户展示具体计划并获得确认后，将对应的 `planId` 交给 `installWorkflow`。安装工作流不会自动执行第三方代码。
 
 打包前用 `checkPackage(source)` 核对文件清单、大小、内容摘要与问题位置。确认内容后调用 `packWorkflow(source, output, report.digest)`。不传摘要时也会检查待写入的文件。作者仍需人工排除私密资料。

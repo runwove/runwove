@@ -12,6 +12,25 @@ function cli(...args: string[]) {
   ], { encoding: 'utf8' })
 }
 
+it('requires a project and one unambiguous recovery source', () => {
+  for (const args of [
+    ['restore', '--registry'],
+    [
+      'restore',
+      '--project',
+      '.',
+      '--source',
+      'example.zip',
+      '--registry',
+    ],
+    ['install', 'example.zip', '--registry'],
+  ]) {
+    const result = cli(...args)
+    expect(result.status).toBe(1)
+    expect(JSON.parse(result.stderr).error).toContain('restore')
+  }
+})
+
 it('reports unavailable workflow sources on stderr with exit code 1', () => {
   const missing = cli('validate', 'missing-directory')
   expect(missing.status).toBe(1)

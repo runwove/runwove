@@ -1,3 +1,4 @@
+import type { Installation, RegistrySource } from '@runwove/runtime-local'
 import type { HostManifest } from '@runwove/schema'
 import { Buffer } from 'node:buffer'
 import { createHash, createHmac } from 'node:crypto'
@@ -71,6 +72,8 @@ async function client() {
     })
     if (!response.ok) {
       await response.body?.cancel()
+      if (response.status === 404 && method === 'GET' && path.startsWith('subscriptions/'))
+        throw new Error('当前账号无可下载的原订阅（HTTP 404），请核对账号和版本是否仍在分发')
       throw new Error(`注册中心拒绝请求（HTTP ${response.status}），请检查会话、版本和授权`)
     }
     return response
@@ -110,8 +113,8 @@ interface Release {
 
 function verifyRelease(release: Release, id?: string) {
   const { manifest, digest, archiveHash, size } = release
-  if (!idPattern.test(release.id) || (id && id !== release.id)
-    || !hashPattern.test(digest) || !hashPattern.test(archiveHash)
+  if (typeof release.id !== 'string' || !idPattern.test(release.id) || (id && id !== release.id)
+    || typeof digest !== 'string' || !hashPattern.test(digest) || typeof archiveHash !== 'string' || !hashPattern.test(archiveHash)
     || !Number.isSafeInteger(size) || size < 1 || size > maxZip
     || !manifest?.author || manifest.author !== release.author
     || !manifest.version || manifest.version !== release.version || manifest.name !== release.name) {
@@ -295,15 +298,7 @@ export async function accessRelease(operation: 'subscribe' | 'install', source: 
     return { ...target, subscribed: true }
   }
 
-  return temporary(async (path) => {
-    const bytes = await limited(await api.send(`releases/${id}/archive`), size)
-    if (bytes.length !== size || hash(bytes) !== archiveHash)
-      throw new Error('下载包与已发布文件不一致')
-    await writeFile(path, bytes, { mode: 0o600, flag: 'wx' })
-    const registry = { origin: api.origin, author }
-    const local = await prepareWorkflow(path, registry)
-    if (local.author !== author || local.workflow.digest !== digest || local.workflow.name !== name || local.workflow.version !== version)
-      throw new Error('包内作者、版本或摘要与订阅不一致')
+  return withArchive(api, release, async ({ path, local, registry }) => {
     // The temporary filename changes on each preview. Keep the local install guard as a second check.
     const { planId: localId, diagnostics, installed, ...details } = local
     const plan = {
@@ -323,4 +318,44 @@ export async function accessRelease(operation: 'subscribe' | 'install', source: 
     }
     return installWorkflow(path, localId, registry)
   })
+}
+
+type Client = Awaited<ReturnType<typeof client>>
+interface Archive {
+  path: string
+  local: Awaited<ReturnType<typeof prepareWorkflow>>
+  registry: RegistrySource
+}
+
+async function withArchive<T>(api: Client, release: Release, use: (archive: Archive) => Promise<T>) {
+  const { id, author, name, version, digest, archiveHash, size } = release
+  return temporary(async (path) => {
+    const bytes = await limited(await api.send(`releases/${id}/archive`), size)
+    if (bytes.length !== size || hash(bytes) !== archiveHash)
+      throw new Error('下载包与已发布文件不一致')
+    await writeFile(path, bytes, { mode: 0o600, flag: 'wx' })
+    const registry = { origin: api.origin, author }
+    const local = await prepareWorkflow(path, registry)
+    if (local.author !== author || local.workflow.digest !== digest || local.workflow.name !== name || local.workflow.version !== version)
+      throw new Error('包内作者、版本或摘要与订阅不一致')
+    return use({ path, local, registry })
+  })
+}
+
+export async function withSubscription<T>(pin: Installation, use: (archive: Archive, release: Pick<Release, 'id' | 'archiveHash' | 'size'>, confirm: Client['confirm']) => Promise<T>) {
+  if (!pin.registry)
+    throw new Error('此项目没有注册中心来源，请使用本地原包')
+  const api = await client()
+  if (api.origin !== pin.registry.origin)
+    throw new Error('当前登录服务与原安装来源不同，请核对账号与可信服务')
+  const { author } = pin.registry
+  const key = [author, pin.name, pin.version].map(encodeURIComponent).join('/')
+  const release: Release & { subscribed: boolean } = await api.json(`subscriptions/${key}`)
+  verifyRelease(release)
+  if (release.subscribed !== true || release.state !== 'published' || release.author !== author
+    || release.name !== pin.name || release.version !== pin.version || release.digest !== pin.digest) {
+    throw new Error('订阅与项目固定的来源、版本或摘要不一致，已停止恢复')
+  }
+  const { id, archiveHash, size } = release
+  return withArchive(api, release, archive => use(archive, { id, archiveHash, size }, api.confirm))
 }

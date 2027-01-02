@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
-import { artifactImpact, createLocalRun, diagnose, findInstalled, inspectInstalled, installWorkflow, listArtifacts, listRuns, openInstalled, prepareEnvironment, prepareWorkflow, projectScope, readSkill, searchWorkflows, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
+import { artifactImpact, createLocalRun, diagnose, findInstalled, inspectInstalled, installWorkflow, listArtifacts, listRuns, openInstalled, prepareEnvironment, prepareWorkflow, projectPackage, projectScope, readSkill, searchWorkflows, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
 import { z } from 'zod'
 
 const id = z.string().regex(/^[a-z][\w-]{0,79}$/i)
@@ -154,6 +154,10 @@ export async function createLocalServer(options: LocalOptions = {}) {
     if (!scope.allowCreate || !title)
       throw new Error('当前连接仅允许访问指定项目')
     return createLocalRun(title, pin, options)
+  })
+
+  tool('workflow_recovery', '缺包时只读核对项目固定的来源、版本与摘要。不联网或改动项目。', project, 'read', async ({ projectId }) => {
+    return projectPackage(await scope.resolve(projectId))
   })
 
   tool('workflow_status', '校验当前项目和产物，查询待办、任务和最新修订。', project, 'read', async ({ projectId }) => {

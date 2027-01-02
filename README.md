@@ -217,6 +217,16 @@ pnpm dev validate local:video-production@1.2.0
 
 卸载前执行 `pnpm dev uninstall local:video-production@1.2.0 --json` 预览已登记的关联项目。清单不包含未登记的项目。确认后追加 `--allow <planId>`，仅将该版本移到本机 `uninstalled/`，保留项目和产物，仍占用缓存空间。可用 `pnpm dev install <restoreFrom>` 预览回执中的目录，确认后附加 `--allow <planId>` 离线恢复原包。
 
+### 恢复项目原包
+
+换机时自行复制完整的项目目录，包括隐藏的 `.runwove/`。在新设备执行 `pnpm dev project index <目录>`，然后用 `pnpm dev status --project <目录> --verify` 检查进度。提示缺包时先运行 `pnpm dev restore --project <目录> --json`。
+
+- `ready` 表示原包可用。默认离线，缺包时优先查找本机卸载保留的原版。
+- `missing` 表示未找到可用副本。普通导入用 `--source <原目录或 ZIP>`。来自注册中心的包需核对原服务和登录账号，允许联网后加 `--registry`。只查询已订阅的原作者、名称和版本，临时下载用于校验。项目、运行记录和产物留在本机。
+- `preview` 时核对项目、版本、摘要、权限与环境，确认后在原命令追加 `--allow <planId>`。联网模式会再次检查订阅和包内容。收到 `restored` 后重新执行 `status --verify` 核对原运行和待审稿件。
+
+恢复只补齐缺失的工作流包。遇到安装损坏、来源冲突、摘要不符或订阅失效时停止。新设备的依赖和服务连接需要另行准备。
+
 ### 注册中心联调
 
 以下命令面向当前源码，包含尚未发布到 npm 的功能。公开服务尚未上线。本地安装、项目和运行无需登录。
@@ -236,6 +246,7 @@ pnpm dev validate local:video-production@1.2.0
 | `pnpm dev updates [分页偏移] --json` | 只读。查找同作者同名工作流的稳定版更新，基准为可下载的最高已订阅稳定版 |
 | `pnpm dev compare cloud:<原版本ID> cloud:<目标版本ID> --json` | 只读。核对权限、清单和文件变化。缺少历史摘要时同名文件列入 files.unknown。新订阅和安装需分别确认，旧项目继续使用原版本 |
 | `pnpm dev subscriptions [分页偏移] --json` | 只读。按返回的 nextOffset 继续查找可下载的订阅 |
+| `pnpm dev restore --project <目录> --registry --json` | 按项目固定的来源和版本下载原订阅，预览恢复计划。不会自动订阅或升级 |
 | `pnpm dev install cloud:<版本ID> --json` | 下载订阅包，核对 ZIP 和内容摘要，预览本地安装与权限变化 |
 
 写入时在原命令附加 `--allow <本次planId>`。工作台分别展示并确认提交、订阅和安装计划。切换注册中心或会话后重新预览。提交回执为 `pending` 时链接只供作者和审核者核对，通过后其他内测账号才能订阅。测试注册中心限制为 128 个文件、展开 4 MiB、ZIP 2 MiB。

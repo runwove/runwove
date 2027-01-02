@@ -46,6 +46,8 @@ const help = `Runwove · 本地工作流
   runwove artifact show <ID> --at N     读快照，可加 --run ID 或 --output 文件名
   runwove artifact impact <ID>          预览改稿对已审产物的影响
   runwove run <local:名称@版本>         在项目中新建运行，可用 --digest 锁定已核对的摘要
+  runwove restore --project 目录       离线检查项目原包，优先预览卸载保留的副本
+    [--registry | --source 原包路径]    从原订阅或本地包预览恢复，确认后附加 --allow 计划ID
   runwove status [目录] [--verify]      查看当前任务，可校验产物
   runwove skill <别名>                  读取当前工作流的技能
   runwove stage <阶段>                  切换工作阶段
@@ -139,6 +141,7 @@ async function main() {
       'output': { type: 'string' },
       'stage': { type: 'string' },
       'project': { type: 'string' },
+      'registry': { type: 'boolean' },
       'source': { type: 'string' },
       'run': { type: 'string' },
       'at': { type: 'string' },
@@ -171,6 +174,24 @@ async function main() {
     console.log(help)
     return
   }
+  if (command === 'restore') {
+    if (positionals.length !== 1 || !values.project || values.source === '' || values.allow === ''
+      || (values.source && values.registry)
+      || Object.keys(values).some(key => ![
+        'project',
+        'source',
+        'registry',
+        'allow',
+        'json',
+      ].includes(key))) {
+      throw new Error('用法 runwove restore --project 目录 [--registry | --source 原包路径] [--allow 计划ID] [--json]')
+    }
+    const { restore } = await import('./restore')
+    console.log(JSON.stringify(await restore(values.project, values), null, values.json ? 0 : 2))
+    return
+  }
+  if (values.registry)
+    throw new Error('--registry 仅用于 restore')
   if (values.check && command !== 'pack')
     throw new Error('--check 仅用于 pack')
   if (values.upgrade && command !== 'setup')

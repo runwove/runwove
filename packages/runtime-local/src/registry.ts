@@ -11,6 +11,7 @@ import semver from 'semver'
 import { extractZip, snapshot } from './archive'
 import { diagnose, resolveValues } from './doctor'
 import { installationRef, namespace, readSource, retainedSource } from './origin'
+import { openProject, projectRun } from './project'
 import { fileInfo, loadWorkflow, localFile, readManifest, relativePath } from './workflow'
 
 export function localHome() {
@@ -149,8 +150,11 @@ export async function openInstalled(pin: Installation) {
   if (!/^[a-f0-9]{64}$/.test(pin.digest))
     throw new Error('包摘要无效')
   const root = join(location(pin), pin.digest)
-  if (!(await fileInfo(root))?.isDirectory())
-    throw new Error(`请用 install 恢复原包 ${pin.name}@${pin.version}（摘要 ${pin.digest}）`)
+  if (!(await fileInfo(root))?.isDirectory()) {
+    if (await fileInfo(location(pin)))
+      throw new Error('本地同版本安装不完整或摘要冲突，请先检查安装目录')
+    throw new Error(`请用 restore 检查并恢复原包 ${pin.name}@${pin.version}（摘要 ${pin.digest}）`)
+  }
   if (pin.registry) {
     const scope = namespace(pin.registry)
     const source = await readSource(localHome(), folder(scope, pin.name, pin.version), pin)
@@ -168,6 +172,53 @@ export async function openInstalled(pin: Installation) {
       digest: pin.digest,
       ...pin.registry && { registry: pin.registry },
     },
+  }
+}
+
+// This is deliberately independent of status(). A missing package must not
+// expose unverified task instructions or require a new run to see the pin.
+export async function projectPackage(project: string) {
+  const ctx = await openProject(project)
+  const { projectId, runId, requestId, revision, workflow } = await projectRun(ctx)
+  const { name, version, digest, registry } = workflow
+  if (!/^[a-f0-9]{64}$/.test(digest))
+    throw new Error('项目工作流摘要无效')
+  const pin: Installation = { name, version, digest }
+  if (registry)
+    pin.registry = { origin: registry.origin, author: registry.author }
+  const ref = installationRef(pin)
+  const target = {
+    root: ctx.root,
+    projectId,
+    runId,
+    requestId,
+    revision,
+    workflow: pin,
+    ref,
+  }
+  // A damaged or conflicting installation is not an empty destination.
+  if (await fileInfo(location(pin))) {
+    await openInstalled(pin)
+    return { ...target, status: 'ready' as const }
+  }
+  return { ...target, status: 'missing' as const }
+}
+
+export async function retainedPackage(pin: Installation) {
+  const home = localHome()
+  const parent = join(home, 'uninstalled')
+  if (!(await fileInfo(parent))?.isDirectory() || !/^[a-f0-9]{64}$/.test(pin.digest))
+    return
+  for (const id of await directories(parent)) {
+    if (!/^[a-f0-9-]{36}$/.test(id))
+      continue
+    const path = join(parent, id, pin.digest)
+    if (!(await fileInfo(path))?.isDirectory())
+      continue
+    // Several services may have distributed byte-identical archives.
+    const source = await readSource(home, `uninstalled/${id}`, pin).catch(() => null)
+    if (source !== null && namespace(source) === namespace(pin.registry))
+      return path
   }
 }
 
