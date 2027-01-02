@@ -233,6 +233,8 @@ pnpm dev validate local:video-production@1.2.0
 | --- | --- |
 | `pnpm dev publish <源目录> --json` | 在本机检查分享范围，显示服务、作者、名称、版本、许可、权限、文件和摘要。清单须有 author、version、title、description 和 license |
 | `pnpm dev subscribe <版本链接> --json` | 读取已配置服务的固定版本详情。核对作者和权限后再订阅 |
+| `pnpm dev updates [分页偏移] --json` | 只读。查找同作者同名工作流的稳定版更新，基准为可下载的最高已订阅稳定版 |
+| `pnpm dev compare cloud:<原版本ID> cloud:<目标版本ID> --json` | 只读。核对权限、清单和文件变化。缺少历史摘要时同名文件列入 files.unknown。新订阅和安装需分别确认，旧项目继续使用原版本 |
 | `pnpm dev subscriptions [分页偏移] --json` | 只读。按返回的 nextOffset 继续查找可下载的订阅 |
 | `pnpm dev install cloud:<版本ID> --json` | 下载订阅包，核对 ZIP 和内容摘要，预览本地安装与权限变化 |
 

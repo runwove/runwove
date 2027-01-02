@@ -19,6 +19,8 @@ const help = `Runwove · 本地工作流
   runwove whoami | logout             查看或撤销当前工作台登录
   runwove publish <源目录>             预览提交到注册中心的工作流，确认后附加 --allow 计划ID
   runwove subscribe <版本链接>         预览固定版本订阅，确认后附加 --allow 计划ID
+  runwove updates [分页偏移]           查找订阅工作流的稳定版更新
+  runwove compare cloud:<原版本ID> cloud:<目标版本ID>  查看权限、清单和文件变化
   runwove subscriptions [分页偏移]     列出当前账号已订阅的可下载版本
   runwove install cloud:<版本ID>       下载并预览已订阅版本，确认后附加 --allow 计划ID
   runwove prepare <名称@版本>           预览依赖环境，确认后附加 --allow 计划ID
@@ -419,14 +421,21 @@ async function main() {
     throw new Error('--source 仅用于 setup 或 mcp，--port 仅用于 Web')
   const local = await import('@runwove/runtime-local')
   const print = (result: unknown) => console.log(JSON.stringify(result, null, values.json ? 0 : 2))
-  if (command === 'publish' || command === 'subscribe' || command === 'subscriptions' || (command === 'install' && source.startsWith('cloud:'))) {
-    if (positionals.length > 2 || (command !== 'subscriptions' && positionals.length !== 2)
-      || Object.keys(values).some(key => key !== 'json' && !(command !== 'subscriptions' && key === 'allow'))) {
-      throw new Error('注册中心命令参数无效，请使用 runwove --help 查看用法')
-    }
+  if (command === 'subscriptions' || command === 'updates' || command === 'compare') {
+    const invalid = command === 'compare'
+      ? positionals.length !== 3
+      : positionals.length > 2
+    if (invalid || Object.keys(values).some(key => key !== 'json'))
+      throw new Error('注册中心只读命令参数无效，请使用 runwove --help 查看用法')
     const registry = await import('./registry')
-    if (command === 'subscriptions')
-      return print(await registry.subscriptions(positionals[1]))
+    if (command === 'compare')
+      return print(await registry.compare(source, positionals[2]!))
+    return print(await registry[command](positionals[1]))
+  }
+  if (command === 'publish' || command === 'subscribe' || (command === 'install' && source.startsWith('cloud:'))) {
+    if (positionals.length !== 2 || Object.keys(values).some(key => key !== 'json' && key !== 'allow'))
+      throw new Error('注册中心命令参数无效，请使用 runwove --help 查看用法')
+    const registry = await import('./registry')
     if (command === 'publish')
       return print(await registry.publish(source, values.allow))
     return print(await registry.accessRelease(command, source, values.allow))

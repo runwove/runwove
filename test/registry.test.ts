@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { initWorkflow, listWorkflows, loadWorkflow } from '@runwove/runtime-local'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { accessRelease, publish, subscriptions } from '../packages/cli/src/registry'
+import { accessRelease, compare, publish, subscriptions, updates } from '../packages/cli/src/registry'
 
 const origin = 'https://registry.test'
 const id = randomUUID()
@@ -131,4 +131,77 @@ it('checks archive bytes and content, then asks for separate install approval', 
   expect(await listWorkflows()).toEqual([])
   const result = await accessRelease('install', ref, install.planId)
   expect(result).toMatchObject({ digest: plan.digest, version: manifest.version })
+})
+
+it('binds read-only update comparisons to the service and both selected versions', async () => {
+  const from = {
+    id,
+    version: '0.9.0',
+    digest: 'a'.repeat(64),
+  }
+  const to = {
+    id: randomUUID(),
+    version: '0.10.0',
+    digest: 'b'.repeat(64),
+  }
+  const candidate = {
+    author: 'alice',
+    name: 'article',
+    from,
+    to,
+  }
+  const changes = {
+    ...candidate,
+    permissions: {
+      added: ['read:user-selected'],
+      removed: [],
+    },
+    files: {
+      added: [],
+      removed: [],
+      modified: ['runwove.yaml'],
+      unknown: [],
+    },
+    sections: [
+      { key: 'license', before: 'MIT', after: 'Apache-2.0' },
+    ],
+  }
+  const send = vi.fn().mockImplementationOnce(() => Response.json({
+    items: [candidate],
+    nextOffset: null,
+  })).mockImplementationOnce(() => Response.json(changes)).mockImplementationOnce(() => Response.json({
+    ...changes,
+    to: {
+      ...to,
+      id: randomUUID(),
+    },
+  })).mockImplementationOnce(() => Response.json({ ...changes, permissions: {} })).mockImplementationOnce(() => Response.json({
+    items: [
+      {
+        ...candidate,
+        to: { ...to, digest: 'invalid' },
+      },
+    ],
+    nextOffset: null,
+  }))
+  vi.stubGlobal('fetch', send)
+  const base = `cloud:${id}`
+  const target = `${origin}/workflows/${to.id}`
+  await expect(updates('-1')).rejects.toThrow('分页')
+  await expect(compare(base, base)).rejects.toThrow('不同')
+  await expect(compare(base, `https://other.test/workflows/${to.id}`)).rejects.toThrow('版本链接')
+  expect(send).not.toHaveBeenCalled()
+  expect(await updates('20')).toEqual({
+    origin,
+    items: [candidate],
+    nextOffset: null,
+  })
+  expect(await compare(base, target)).toEqual({ origin, ...changes })
+  expect(send.mock.calls[0]?.[0]).toBe(`${origin}/v1/updates?offset=20`)
+  expect(send.mock.calls[1]?.[0]).toBe(`${origin}/v1/updates/${id}/${to.id}`)
+  await expect(compare(base, target)).rejects.toThrow('对比无效')
+  await expect(compare(base, target)).rejects.toThrow('对比无效')
+  await expect(updates()).rejects.toThrow('列表无效')
+  for (const [, init] of send.mock.calls)
+    expect(init).toMatchObject({ method: 'GET', redirect: 'error' })
 })

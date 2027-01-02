@@ -182,24 +182,92 @@ export async function publish(source: string, allow?: string) {
   })
 }
 
-export async function subscriptions(offset = '0') {
+type Pin = Pick<Release, 'id' | 'version' | 'digest'>
+interface Candidate {
+  author: string
+  name: string
+  from: Pin
+  to: Pin
+}
+
+function validPin(pin: Pin) {
+  return typeof pin?.id === 'string' && idPattern.test(pin.id)
+    && typeof pin.digest === 'string' && hashPattern.test(pin.digest)
+    && typeof pin.version === 'string' && !!pin.version
+}
+
+function validUpdate(item: Candidate) {
+  return typeof item?.author === 'string' && !!item.author && typeof item.name === 'string' && !!item.name
+    && validPin(item.from) && validPin(item.to) && item.from.id !== item.to.id
+}
+
+async function list(path: 'subscriptions' | 'updates', offset = '0') {
   if (!/^\d{1,12}$/.test(offset))
     throw new Error('订阅分页偏移无效')
   const api = await client()
-  const { items, nextOffset } = await api.json(`subscriptions?offset=${offset}`)
-  if (!Array.isArray(items) || items.some(item => !idPattern.test(item.id) || !hashPattern.test(item.digest)))
-    throw new Error('订阅列表无效')
+  const { items, nextOffset } = await api.json(`${path}?offset=${offset}`)
+  if (!Array.isArray(items) || items.length > 20
+    || (nextOffset !== null && (items.length !== 20 || nextOffset !== Number(offset) + items.length))
+    || (path === 'subscriptions'
+      ? !items.every(validPin)
+      : !items.every(validUpdate))) {
+    throw new Error('订阅或更新列表无效')
+  }
   return { origin: api.origin, items, nextOffset }
 }
 
-export async function accessRelease(operation: 'subscribe' | 'install', source: string, allow?: string) {
-  const api = await client()
-  const prefix = ['cloud:', `${api.origin}/v1/releases/`, `${api.origin}/workflows/`].find(value => source.startsWith(value))
+export const subscriptions = (offset?: string) => list('subscriptions', offset)
+export const updates = (offset?: string) => list('updates', offset)
+
+function releaseId(origin: string, source: string) {
+  const prefix = ['cloud:', `${origin}/v1/releases/`, `${origin}/workflows/`].find(value => source.startsWith(value))
   const id = prefix
     ? source.slice(prefix.length)
     : ''
   if (!idPattern.test(id))
     throw new Error('请使用当前注册中心的版本链接或 cloud:版本ID')
+  return id
+}
+
+function strings(values: unknown) {
+  return Array.isArray(values) && values.every(item => typeof item === 'string')
+}
+
+export async function compare(base: string, target: string) {
+  const api = await client()
+  const from = releaseId(api.origin, base)
+  const to = releaseId(api.origin, target)
+  if (from === to)
+    throw new Error('请选择两个不同的版本')
+  const data = await api.json(`updates/${from}/${to}`)
+  if (!validUpdate(data) || data.from.id !== from || data.to.id !== to
+    || !strings(data.permissions?.added) || !strings(data.permissions?.removed)
+    || ![
+      'added',
+      'removed',
+      'modified',
+      'unknown',
+    ].every(key => strings(data.files?.[key]))
+    || !Array.isArray(data.sections) || !data.sections.every((item: Record<string, unknown>) =>
+    typeof item?.key === 'string' && 'before' in item && 'after' in item)) {
+    throw new Error('注册中心返回的版本对比无效')
+  }
+  const { author, name, permissions, files, sections } = data
+  return {
+    origin: api.origin,
+    author,
+    name,
+    from: data.from,
+    to: data.to,
+    permissions,
+    files,
+    sections,
+  }
+}
+
+export async function accessRelease(operation: 'subscribe' | 'install', source: string, allow?: string) {
+  const api = await client()
+  const id = releaseId(api.origin, source)
   const release: Release = await api.json(`releases/${id}`)
   verifyRelease(release, id)
   if (release.state !== 'published')
@@ -240,7 +308,7 @@ export async function accessRelease(operation: 'subscribe' | 'install', source: 
     const plan = {
       ...details,
       ...target,
-      source: `${prefix}${id}`,
+      source,
       network: true,
     }
     const planId = api.confirm(plan, allow)
