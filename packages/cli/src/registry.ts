@@ -237,7 +237,13 @@ interface SubmissionSummary extends Pin {
   state: string
   created: number
 }
-interface Submission extends SubmissionSummary {
+interface AuthorSummary extends SubmissionSummary {
+  distribution?: {
+    subscriptions: number
+    issue: { problem: string, checked: number } | null
+  } | null
+}
+interface Submission extends AuthorSummary {
   reviewed: number | null
   revoked: number | null
   reason: string | null
@@ -267,11 +273,30 @@ function releaseSummary(origin: string, item: SubmissionSummary) {
   }
 }
 
+function authorSummary(origin: string, item: AuthorSummary) {
+  const pin = releaseSummary(origin, item)
+  // Older registries omit this field. Never turn absent data into a zero.
+  if (item.distribution == null)
+    return pin
+  const { subscriptions, issue } = item.distribution
+  if (pin.state !== 'published' || !Number.isSafeInteger(subscriptions) || subscriptions < 0
+    || (issue !== null && (!issue || !['missing', 'size', 'digest'].includes(issue.problem) || !timestamp(issue.checked)))) {
+    throw new Error('注册中心返回的分发统计无效')
+  }
+  return {
+    ...pin,
+    distribution: {
+      subscriptions,
+      issue: issue && { problem: issue.problem, checked: issue.checked },
+    },
+  }
+}
+
 export async function submission(source: string) {
   const api = await client()
   const id = releaseId(api.origin, source)
   const item: Submission = await api.json(`submissions/${id}`)
-  const summary = releaseSummary(api.origin, item)
+  const summary = authorSummary(api.origin, item)
   const { state, reviewed, revoked, reason } = item
   const hasFeedback = state === 'rejected' || state === 'revoked'
   const validReason = reason === null || (hasFeedback && typeof reason === 'string'
@@ -341,7 +366,7 @@ async function list(path: 'subscriptions' | 'subscriptions/revoked' | 'updates' 
   return {
     origin: api.origin,
     items: path === 'submissions'
-      ? items.map(item => releaseSummary(api.origin, item))
+      ? items.map(item => authorSummary(api.origin, item))
       : items,
     nextOffset,
   }

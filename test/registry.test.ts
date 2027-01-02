@@ -292,6 +292,67 @@ it('reads author submissions without sending files or accepting other origins or
     reason: null,
   }))
   expect(await submission(`${origin}/workflows/${id}`)).toMatchObject({ state: 'revoked', reason: null })
+  const published = { ...feedback, state: 'published', reason: null }
+  send.mockResolvedValueOnce(Response.json(published))
+  expect(await submission(link)).not.toHaveProperty('distribution')
+  const issue = { problem: 'missing', checked: 3 }
+  const distribution = { subscriptions: 2, issue }
+  const raw = {
+    ...published,
+    distribution: {
+      ...distribution,
+      readers: ['private'],
+      issue: { ...issue, message: token },
+    },
+  }
+  send.mockResolvedValueOnce(Response.json(raw))
+  expect(await submission(link)).toEqual({
+    ...published,
+    origin,
+    link,
+    distribution,
+  })
+  send.mockResolvedValueOnce(Response.json({
+    items: [
+      raw,
+      {
+        ...published,
+        id: randomUUID(),
+        distribution: { subscriptions: 0, issue: null },
+      },
+    ],
+    nextOffset: null,
+  }))
+  const page = await submissions()
+  expect(page.items[0].distribution).toEqual(distribution)
+  expect(page.items[1].distribution).toEqual({ subscriptions: 0, issue: null })
+  for (const change of [
+    { state: 'revoked', revoked: 3 },
+    {
+      distribution: { subscriptions: -1, issue: null },
+    },
+    {
+      distribution: { subscriptions: 1.5, issue: null },
+    },
+    {
+      distribution: {
+        subscriptions: 0,
+        issue: { problem: token, checked: 3 },
+      },
+    },
+    {
+      distribution: {
+        subscriptions: 0,
+        issue: { problem: 'size', checked: 0 },
+      },
+    },
+  ]) {
+    send.mockResolvedValueOnce(Response.json({
+      ...raw,
+      ...change,
+    }))
+    await expect(submission(link)).rejects.toThrow('分发统计无效')
+  }
 })
 
 it('explains immutable publication conflicts without relaying server messages or retrying', async () => {
