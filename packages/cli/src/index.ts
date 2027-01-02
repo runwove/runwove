@@ -21,6 +21,7 @@ const help = `Runwove · 本地工作流
   runwove publish <源目录> [--compare]  本机预览，--compare 联网对比本人最高稳定版，确认后附加 --allow 计划ID
   runwove submissions [分页偏移]       列出当前作者的提交、审核进度和分发统计
   runwove submission <版本链接>        查看本人固定版本的审核反馈和分发统计
+  runwove catalog [分页偏移] [--author 账号名] [--match 查找词]  浏览已发布版本，按完整标题、包名或名称@版本查找
   runwove subscribe <版本链接>         预览固定版本订阅和推荐稳定版，确认后附加 --allow 计划ID
   runwove unsubscribe <版本链接>       预览取消固定版本订阅，确认后附加 --allow 计划ID
   runwove updates [分页偏移]           查找订阅工作流的稳定版更新
@@ -187,12 +188,12 @@ async function main() {
     console.log(help)
     return
   }
-  for (const field of ['author', 'license'] as const) {
-    if (values[field] && (command !== 'init' || values[field].length !== 1))
-      throw new Error(`--${field} 仅用于 init，且只能指定一次`)
-  }
-  if (values.match && (command !== 'subscriptions' || values.match.length !== 1))
-    throw new Error('--match 仅用于 subscriptions，且只能指定一次')
+  if (values.license && (command !== 'init' || values.license.length !== 1))
+    throw new Error('--license 仅用于 init，且只能指定一次')
+  if (values.author && ((command !== 'init' && command !== 'catalog') || values.author.length !== 1))
+    throw new Error('--author 仅用于 init 或 catalog，且只能指定一次')
+  if (values.match && ((command !== 'subscriptions' && command !== 'catalog') || values.match.length !== 1))
+    throw new Error('--match 仅用于 subscriptions 或 catalog，且只能指定一次')
   if (values.compare && command !== 'publish')
     throw new Error('--compare 仅用于 publish')
   if (values.revoked && command !== 'subscriptions' && command !== 'unsubscribe')
@@ -495,13 +496,15 @@ async function main() {
     }
     return
   }
-  if (command === 'subscriptions' || command === 'updates' || command === 'compare' || command === 'submissions' || command === 'submission') {
+  if (command === 'catalog' || command === 'subscriptions' || command === 'updates' || command === 'compare' || command === 'submissions' || command === 'submission') {
     const invalid = command === 'compare'
       ? positionals.length !== 3
       : positionals.length > 2
-    if (invalid || (command === 'submission' && positionals.length !== 2) || Object.keys(values).some(key => key !== 'json' && key !== 'match' && key !== 'revoked'))
+    if (invalid || (command === 'submission' && positionals.length !== 2) || Object.keys(values).some(key => !['json', 'match', 'revoked', 'author'].includes(key)))
       throw new Error('注册中心只读命令参数无效，请使用 runwove --help 查看用法')
     const registry = await import('./registry')
+    if (command === 'catalog')
+      return print(await registry.catalog(positionals[1], values.match?.[0], values.author?.[0]))
     if (command === 'subscriptions')
       return print(await registry.subscriptions(positionals[1], values.match?.[0], values.revoked))
     if (command === 'submission')

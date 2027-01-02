@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkPackage, initWorkflow, inspectPublication, listWorkflows, loadWorkflow, packWorkflow } from '@runwove/runtime-local'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { accessRelease, checkPublication, compare, publish, submission, submissions, subscriptions, updates } from '../packages/cli/src/registry'
+import { accessRelease, catalog, checkPublication, compare, publish, submission, submissions, subscriptions, updates } from '../packages/cli/src/registry'
 
 const origin = 'https://registry.test'
 const id = randomUUID()
@@ -493,6 +493,81 @@ it('binds read-only update comparisons to the service and both selected versions
   await expect(updates()).rejects.toThrow('列表无效')
   for (const [, init] of send.mock.calls)
     expect(init).toMatchObject({ method: 'GET', redirect: 'error' })
+})
+
+it('discovers fixed versions without subscribing or trusting external links', async () => {
+  const title = '短文 + 资料 & 100%_#'
+  const item = {
+    id,
+    title,
+    author: 'alice',
+    name: 'article',
+    version: '0.1.0',
+    digest: 'a'.repeat(64),
+    state: 'published',
+    created: 1,
+    isRecommended: true,
+    link: 'https://other.test/',
+  }
+  const other = {
+    ...item,
+    id: randomUUID(),
+    author: 'bob',
+  }
+  const send = vi.fn()
+  vi.stubGlobal('fetch', send)
+  await expect(catalog('0', title, '../alice')).rejects.toThrow('作者账号名')
+  await expect(catalog('0', ' ')).rejects.toThrow('有效')
+  await expect(catalog('-1')).rejects.toThrow('分页')
+  expect(send).not.toHaveBeenCalled()
+
+  send.mockResolvedValueOnce(Response.json({
+    items: [other, item],
+    match: title,
+    nextOffset: null,
+  }))
+  const results = await catalog('20', title)
+  expect(results.items.map(entry => entry.author)).toEqual(['bob', 'alice'])
+  expect(results.items[1]).toEqual({ ...item, link: `${origin}/workflows/${id}` })
+  send.mockResolvedValueOnce(Response.json({
+    items: [item],
+    match: 'article@0.1.0',
+    nextOffset: null,
+  }))
+  expect(await catalog('0', 'article@0.1.0', 'alice')).toMatchObject({
+    items: [results.items[1]],
+  })
+  expect(send.mock.calls.map(([url]) => url)).toEqual([
+    `${origin}/v1/releases?offset=20&${new URLSearchParams({ match: title })}`,
+    `${origin}/v1/authors/alice?offset=0&match=article%400.1.0`,
+  ])
+  for (const [, init] of send.mock.calls)
+    expect(init).toMatchObject({ method: 'GET', redirect: 'error', body: undefined })
+
+  send.mockResolvedValueOnce(Response.json({ items: [], nextOffset: null }))
+  await expect(catalog('0', title)).rejects.toThrow('未确认查找词')
+  for (const wrong of [
+    other,
+    { ...item, title: '其他标题' },
+    { ...item, state: 'pending' },
+    { ...item, state: 'revoked' },
+    { ...item, isRecommended: 'true' },
+    { ...item, digest: 'invalid' },
+  ]) {
+    send.mockResolvedValueOnce(Response.json({
+      items: [wrong],
+      match: title,
+      nextOffset: null,
+    }))
+    await expect(catalog('0', title, 'alice')).rejects.toThrow('注册中心')
+  }
+  send.mockResolvedValueOnce(Response.json({
+    items: [
+      { ...item, state: 'rejected' },
+    ],
+    nextOffset: null,
+  }))
+  await expect(catalog()).rejects.toThrow('不匹配')
 })
 
 it('reads author submissions without sending files or accepting other origins or substituted reviews', async () => {

@@ -375,7 +375,7 @@ function revokedSummary(origin: string, item: SubmissionSummary) {
   return { ...pin, link: `cloud:${pin.id}` }
 }
 
-async function list(path: 'subscriptions' | 'subscriptions/revoked' | 'updates' | 'submissions', offset = '0', match?: string) {
+async function list(path: 'releases' | 'subscriptions' | 'subscriptions/revoked' | 'updates' | 'submissions', offset = '0', match?: string, author?: string) {
   if (!/^\d{1,12}$/.test(offset))
     throw new Error('注册中心分页偏移无效')
   const params = new URLSearchParams({ offset })
@@ -386,23 +386,37 @@ async function list(path: 'subscriptions' | 'subscriptions/revoked' | 'updates' 
     params.set('match', match)
   }
   const api = await client()
-  const { items, nextOffset, match: applied } = await api.json(`${path}?${params}`)
+  const directory = path === 'releases'
+  const endpoint = author === undefined
+    ? path
+    : `authors/${author}`
+  const { items, nextOffset, match: applied } = await api.json(`${endpoint}?${params}`)
   // Older registries silently ignore unknown query parameters.
-  if (match !== undefined && applied !== match)
-    throw new Error('注册中心未确认查找词，请用 subscriptions 逐页核对订阅')
+  if (match !== undefined && applied !== match) {
+    throw new Error(directory
+      ? '注册中心未确认查找词，请在工作流目录逐页核对'
+      : '注册中心未确认查找词，请用 subscriptions 逐页核对订阅')
+  }
   if (!Array.isArray(items) || items.length > 20
     || (nextOffset !== null && (items.length !== 20 || nextOffset !== Number(offset) + items.length))
     || (path === 'subscriptions' && !items.every(validPin))
     || (path === 'updates' && !items.every(validUpdate))) {
     throw new Error('注册中心列表无效')
   }
-  if (match !== undefined || revoked) {
+  if (directory || match !== undefined || revoked) {
     const matches = items.map((item) => {
       const pin = revoked
         ? revokedSummary(api.origin, item)
         : releaseSummary(api.origin, item)
-      if ((!revoked && pin.state !== 'published') || (match !== undefined && ![pin.title, pin.name, `${pin.name}@${pin.version}`].includes(match)))
-        throw new Error('注册中心返回了不匹配的订阅')
+      if ((!revoked && pin.state !== 'published') || (author !== undefined && pin.author !== author)
+        || (match !== undefined && ![pin.title, pin.name, `${pin.name}@${pin.version}`].includes(match))) {
+        throw new Error(directory ? '注册中心返回了不匹配的工作流' : '注册中心返回了不匹配的订阅')
+      }
+      if (directory) {
+        if (typeof item.isRecommended !== 'boolean')
+          throw new TypeError('注册中心返回的推荐标记无效')
+        return { ...pin, link: `${api.origin}/workflows/${pin.id}`, isRecommended: item.isRecommended }
+      }
       return pin
     })
     return {
@@ -419,6 +433,12 @@ async function list(path: 'subscriptions' | 'subscriptions/revoked' | 'updates' 
       : items,
     nextOffset,
   }
+}
+
+export async function catalog(offset?: string, match?: string, author?: string) {
+  if (author !== undefined && !/^[a-z][a-z0-9-]{2,31}$/.test(author))
+    throw new Error('请提供作者账号名，不含 @')
+  return list('releases', offset, match, author)
 }
 
 export const submissions = (offset?: string) => list('submissions', offset)

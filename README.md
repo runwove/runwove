@@ -267,6 +267,10 @@ runwove setup
 
 在终端操作时，用 `runwove login <可信来源>` 发起登录，`runwove whoami` 核对身份，`runwove logout` 退出。CLI 将七天有效的凭据保存到系统密钥环，按 `RUNWOVE_HOME` 隔离。Linux 默认使用 Secret Service，支持显式选择 `RUNWOVE_REGISTRY_STORE=keyutils`。无法访问密钥环时停止登录。网页退出登录只影响浏览器会话。若在网页「工作台」撤销了连接，请先执行 `runwove logout` 清理本机记录，再重新登录。
 
+### 查找尚未订阅的工作流
+
+在内测站的「工作流」或作者页，输入完整标题、包名或 `包名@版本`。也可以在支持 `catalog` 的工作台里说「在云端目录查找主题短文，列出作者和版本」。遇到同名时核对作者、版本和摘要，再选择固定链接。目录查找不会订阅、下载或安装。已有订阅仍用 `subscriptions` 查询。npm 的 `0.1.0-beta.1` 请用网页查目录。
+
 ### 开发与命令参考
 
 仅在本机运行开发注册中心时使用 `pnpm dev login http://localhost:8787`。下文以源码目录为例。已安装内测版时把 `pnpm dev` 换成 `runwove`，先用 `runwove --help` 核对当前版本支持的参数。
@@ -284,6 +288,7 @@ runwove setup
 | `pnpm dev publish <源目录> --compare --json` | 向已登录的注册中心查询本人同名工作流的最高稳定版，在本机比较权限、清单和文件。预览不会上传 ZIP |
 | `pnpm dev submissions [分页偏移] --json` | 只读。按提交时间从新到旧列出本人的版本、状态、摘要与链接，按 nextOffset 翻页 |
 | `pnpm dev submission <版本链接> --json` | 只读。查询本人指定版本的审核进度、驳回或下架原因，也可传 cloud:版本ID |
+| `pnpm dev catalog [分页偏移] [--author 账号名] [--match 查找词] --json` | 只读。按作者和完整标题、包名或 `包名@版本` 筛选已发布的版本，按 nextOffset 翻页。isRecommended 表示同作者同包的推荐稳定版 |
 | `pnpm dev subscribe <版本链接> --json` | 读取已配置服务的固定版本详情。核对作者和权限后再订阅 |
 | `pnpm dev unsubscribe <版本链接> --json` | 预览取消本人对这个固定版本的订阅，也接受 cloud:版本ID。取消后停止从注册中心下载和恢复此版本，保留本机安装、项目和其他版本订阅 |
 | `pnpm dev updates [分页偏移] --json` | 只读。查找同作者同名工作流的稳定版更新，基准为可下载的最高已订阅稳定版 |
