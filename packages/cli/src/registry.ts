@@ -245,11 +245,11 @@ function timestamp(value: number | null) {
   return value !== null && Number.isSafeInteger(value) && value > 0
 }
 
-function submissionSummary(origin: string, item: SubmissionSummary) {
+function releaseSummary(origin: string, item: SubmissionSummary) {
   if (!validPin(item) || !submissionStates.has(item.state) || !timestamp(item.created)
     || typeof item.author !== 'string' || !/^[a-z][a-z0-9-]{2,31}$/.test(item.author)
     || typeof item.name !== 'string' || !item.name || typeof item.title !== 'string' || !item.title.trim()) {
-    throw new Error('注册中心返回的提交记录无效')
+    throw new Error('注册中心返回的版本记录无效')
   }
   const { id, author, name, title, version, digest, state, created } = item
   return {
@@ -269,7 +269,7 @@ export async function submission(source: string) {
   const api = await client()
   const id = releaseId(api.origin, source)
   const item: Submission = await api.json(`submissions/${id}`)
-  const summary = submissionSummary(api.origin, item)
+  const summary = releaseSummary(api.origin, item)
   const { state, reviewed, revoked, reason } = item
   const hasFeedback = state === 'rejected' || state === 'revoked'
   const validReason = reason === null || (hasFeedback && typeof reason === 'string'
@@ -292,28 +292,51 @@ export async function submission(source: string) {
   }
 }
 
-async function list(path: 'subscriptions' | 'updates' | 'submissions', offset = '0') {
+async function list(path: 'subscriptions' | 'updates' | 'submissions', offset = '0', match?: string) {
   if (!/^\d{1,12}$/.test(offset))
     throw new Error('注册中心分页偏移无效')
+  const params = new URLSearchParams({ offset })
+  if (match !== undefined) {
+    if (!match.trim() || match.length > 4096 || match.includes('\0'))
+      throw new Error('请提供有效的工作流标题、名称或名称@版本')
+    params.set('match', match)
+  }
   const api = await client()
-  const { items, nextOffset } = await api.json(`${path}?offset=${offset}`)
+  const { items, nextOffset, match: applied } = await api.json(`${path}?${params}`)
+  // Older registries silently ignore unknown query parameters.
+  if (match !== undefined && applied !== match)
+    throw new Error('注册中心未确认查找词，请用 subscriptions 逐页核对订阅')
   if (!Array.isArray(items) || items.length > 20
     || (nextOffset !== null && (items.length !== 20 || nextOffset !== Number(offset) + items.length))
     || (path === 'subscriptions' && !items.every(validPin))
     || (path === 'updates' && !items.every(validUpdate))) {
     throw new Error('注册中心列表无效')
   }
+  if (match !== undefined) {
+    const matches = items.map((item) => {
+      const pin = releaseSummary(api.origin, item)
+      if (pin.state !== 'published' || ![pin.title, pin.name, `${pin.name}@${pin.version}`].includes(match))
+        throw new Error('注册中心返回了不匹配的订阅')
+      return pin
+    })
+    return {
+      origin: api.origin,
+      match,
+      items: matches,
+      nextOffset,
+    }
+  }
   return {
     origin: api.origin,
     items: path === 'submissions'
-      ? items.map(item => submissionSummary(api.origin, item))
+      ? items.map(item => releaseSummary(api.origin, item))
       : items,
     nextOffset,
   }
 }
 
 export const submissions = (offset?: string) => list('submissions', offset)
-export const subscriptions = (offset?: string) => list('subscriptions', offset)
+export const subscriptions = (offset?: string, match?: string) => list('subscriptions', offset, match)
 export const updates = (offset?: string) => list('updates', offset)
 
 function releaseId(origin: string, source: string) {

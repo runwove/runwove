@@ -22,9 +22,12 @@ const token = randomBytes(32).toString('hex')
 const subscription = {
   id: randomUUID(),
   name: 'video-production',
+  title: '视频制作',
   author: 'studio',
   version: '1.2.0',
   digest: 'a'.repeat(64),
+  state: 'published',
+  created: Date.now(),
 }
 
 // Keep unpublished packages local. Only redirect third-party package reads to npm.
@@ -32,8 +35,12 @@ const registry = createServer((req, res) => {
   const path = req.url?.slice(1).replace(/%2F/gi, '/') ?? ''
   if (req.method !== 'GET' && req.method !== 'HEAD')
     return res.writeHead(405).end()
-  if (path === 'v1/subscriptions?offset=0' && req.headers.authorization === `Bearer ${token}`) {
+  const lookup = `v1/subscriptions?offset=0&match=${encodeURIComponent(subscription.title)}`
+  if ((path === 'v1/subscriptions?offset=0' || path === lookup) && req.headers.authorization === `Bearer ${token}`) {
     return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      match: path === lookup
+        ? subscription.title
+        : undefined,
       items: [subscription],
       nextOffset: null,
     }))
@@ -137,6 +144,24 @@ try {
     assert.deepEqual(JSON.parse(list.stdout), {
       origin: base,
       items: [subscription],
+      nextOffset: null,
+    })
+    const matches = await execute(process.execPath, [
+      launcher,
+      'subscriptions',
+      '--match',
+      subscription.title,
+      '--json',
+    ], {
+      cwd,
+      env: { ...env, RUNWOVE_REGISTRY_SESSION: session },
+    })
+    assert.deepEqual(JSON.parse(matches.stdout), {
+      origin: base,
+      match: subscription.title,
+      items: [
+        { ...subscription, link: `${base}/v1/releases/${subscription.id}` },
+      ],
       nextOffset: null,
     })
     const result = await execute(pnpm, [
