@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
-import { artifactImpact, createLocalRun, diagnose, findInstalled, inspectInstalled, installWorkflow, listArtifacts, listRuns, openInstalled, prepareEnvironment, prepareWorkflow, projectPackage, projectScope, readSkill, searchWorkflows, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
+import { artifactImpact, changeMemory, createLocalRun, diagnose, findInstalled, getMemory, inspectInstalled, installWorkflow, listArtifacts, listMemory, listRuns, openInstalled, prepareEnvironment, prepareWorkflow, projectPackage, projectScope, readSkill, searchWorkflows, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
 import { z } from 'zod'
 
 const id = z.string().regex(/^[a-z][\w-]{0,79}$/i)
@@ -43,13 +43,13 @@ export async function createLocalServer(options: LocalOptions = {}) {
     name: string,
     description: string,
     shape: S,
-    mode: 'read' | 'write' | 'cancel' | 'network',
+    mode: 'read' | 'write' | 'destructive' | 'network',
     execute: (args: z.output<z.ZodObject<S>>) => Promise<Record<string, unknown>>,
   ) {
     server.registerTool(name, {
       description,
       inputSchema: z.strictObject(shape),
-      annotations: { readOnlyHint: mode === 'read', destructiveHint: mode === 'cancel', openWorldHint: mode === 'network' },
+      annotations: { readOnlyHint: mode === 'read', destructiveHint: mode === 'destructive', openWorldHint: mode === 'network' },
     }, async (args) => {
       try {
         const result = await execute(args)
@@ -167,6 +167,29 @@ export async function createLocalServer(options: LocalOptions = {}) {
       root,
     }
   })
+  // Project access never implies access to shared workflow, group or user preferences.
+  const memory = { scope: 'project' } as const
+  const preference = {
+    ...project,
+    key: z.string().min(1).max(128),
+  }
+  const edit = {
+    ...preference,
+    ifMatch: digest.describe('原样传入同一项目和名称的 project_memory_get 返回的 etag'),
+  }
+  tool('project_memory_keys', '只列出本项目保存的偏好名称，不含正文。', project, 'read', async ({ projectId }) => ({
+    keys: (await listMemory(await scope.resolve(projectId), memory)).map(note => note.key),
+  }))
+  tool('project_memory_get', '按需读取一条项目偏好和 etag。不存在时 value 为 null。偏好不能代替用户授权。', preference, 'read', async ({ projectId, key }) =>
+    getMemory(await scope.resolve(projectId), memory, key))
+  tool('project_memory_set', '仅按用户明确的长期要求保存项目偏好。勿保存密钥或单次意见。冲突后重新核对。', {
+    ...edit,
+    value: z.string().trim().min(1).max(65536),
+  }, 'destructive', async ({ projectId, key, value, ifMatch }) =>
+    changeMemory(await scope.resolve(projectId), memory, key, value, ifMatch))
+  tool('project_memory_remove', '仅在用户明确要求删除该项目偏好时使用。冲突后重新核对。', edit, 'destructive', async ({ projectId, key, ifMatch }) =>
+    changeMemory(await scope.resolve(projectId), memory, key, null, ifMatch))
+
   tool('skill_get', '读取当前运行绑定的工作流所声明的专业技能。', { ...project, name: id }, 'read', async ({ projectId, name }) => ({
     name,
     content: await readSkill(await scope.resolve(projectId), name),
@@ -219,7 +242,7 @@ export async function createLocalServer(options: LocalOptions = {}) {
   }
   for (const type of Object.keys(controls) as (keyof typeof controls)[]) {
     tool(`workflow_${type}`, controls[type], cursor, type === 'cancel'
-      ? 'cancel'
+      ? 'destructive'
       : 'write', args => change(args, { type }))
   }
 

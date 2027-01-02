@@ -66,9 +66,11 @@ const help = `Runwove · 本地工作流
   runwove approve | reject <意见>      确认或退回当前待审版本
   runwove pause | resume | cancel | finish
   runwove memory list | resolve         读取单一范围或合并偏好
+  runwove memory get <名称>             读取单条偏好及其 etag
   runwove memory set <名称> <内容>      明确保存经验
   runwove memory remove <名称>          删除对应经验
 
+  --if-match 摘要      仅在 memory get 返回的 etag 仍匹配时保存或删除
   --scope 范围         project（默认）/ group / workflow / user
   --group 名称         指定要读取或编辑的项目组
 
@@ -163,6 +165,7 @@ async function main() {
       'start': { type: 'string' },
       'length': { type: 'string' },
       'scope': { type: 'string' },
+      'if-match': { type: 'string', multiple: true },
       'group': { type: 'string' },
       'request': { type: 'string' },
       'revision': { type: 'string' },
@@ -188,6 +191,9 @@ async function main() {
     console.log(help)
     return
   }
+  const ifMatch = values['if-match']
+  if (ifMatch && (command !== 'memory' || (source !== 'set' && source !== 'remove') || ifMatch.length !== 1 || !/^[a-f0-9]{64}$/.test(ifMatch[0]!)))
+    throw new Error('--if-match 仅用于 memory set 或 remove，请指定一次 memory get 返回的 etag')
   if (values.license && (command !== 'init' || values.license.length !== 1))
     throw new Error('--license 仅用于 init，且只能指定一次')
   if (values.author && ((command !== 'init' && command !== 'catalog') || values.author.length !== 1))
@@ -551,14 +557,27 @@ async function main() {
       throw new Error('无效的 --scope')
     const selection = { scope, group: values.group }
     const [, operation, key, value] = positionals
-    if (operation === 'resolve' && !key && !values.scope)
+    if (Object.keys(values).some(k => ![
+      'json',
+      'project',
+      'scope',
+      'group',
+      'if-match',
+    ].includes(k))) {
+      throw new Error('记忆命令只支持 --project、--scope、--group、--if-match 和 --json')
+    }
+    if (operation === 'resolve' && positionals.length === 2 && !values.scope)
       return print(await local.resolveMemory(project, values.group))
-    if (operation === 'list' && !key)
+    if (values.group !== undefined && scope !== 'group')
+      throw new Error('操作项目组记忆请同时指定 --scope group 和 --group 名称')
+    if (operation === 'get' && key && positionals.length === 3)
+      return print(await local.getMemory(project, selection, key))
+    if (operation === 'list' && positionals.length === 2)
       return print(await local.listMemory(project, selection))
     if (operation === 'set' && key && value && positionals.length === 4)
-      return print(await local.changeMemory(project, selection, key, value))
+      return print(await local.changeMemory(project, selection, key, value, ifMatch?.[0]))
     if (operation === 'remove' && key && positionals.length === 3)
-      return print(await local.changeMemory(project, selection, key, null))
+      return print(await local.changeMemory(project, selection, key, null, ifMatch?.[0]))
     throw new Error('记忆命令或参数无效')
   }
   if (command === 'project' && source === 'create' && positionals.length === 3)

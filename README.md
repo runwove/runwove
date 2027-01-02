@@ -395,12 +395,15 @@ pnpm dev artifact show final --at "$AT" --project ./demo --output 旧版.mp4
 pnpm dev memory set 开场 "先演示结果" --scope workflow --project ./demo
 pnpm dev memory set 开场 "对比新版和旧版" --scope group --group 视频系列 --project ./demo
 pnpm dev memory set 开场 "先展示文件传输" --project ./demo
+pnpm dev memory get 开场 --project ./demo --json
 pnpm dev memory list --project ./demo --json
 pnpm dev memory resolve --project ./demo --group 视频系列 --json
 pnpm dev memory remove 开场 --project ./demo
 ```
 
 默认只读写项目内的 `.runwove/memory.md`。可选范围为 `user`、`workflow`、`group` 和 `project`。仅在明确需要共享偏好时使用 `resolve`，同名条目按项目、指定组、工作流、用户的顺序取值并标明来源。工作流范围以本地包名区分，跨版本共享。项目组按调用参数选取，不自动读取同名文件夹。
+
+多个会话接力时，先用 `memory get 开场 --project ./demo --json` 读取单条偏好。返回的 `value` 为 `null` 表示尚未保存。新增、覆盖或删除时都可在同一目标的 `memory set` 或 `memory remove` 后追加 `--if-match <etag>`，原样传入刚读取的 `etag`。如果原值变化，重读并核对后再决定。其他条目的修改不影响这次操作。为兼容原有脚本，省略该选项时仍直接写入。旧版 CLI 请先检查帮助中是否有 `memory get`。
 
 各范围独立保存 Markdown，以 `## 名称` 分节。名称使用文字、数字、下划线和短横线，单个范围上限 64 KiB。可以用 `list --json` 导出所选范围。记忆仅用于创作偏好，不存储密钥、授权或运行进度。
 

@@ -1,5 +1,6 @@
 import type { Project } from './project'
 import { Buffer } from 'node:buffer'
+import { createHash } from 'node:crypto'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import lockfile from 'proper-lockfile'
@@ -78,7 +79,24 @@ export async function listMemory(project: string, options: MemoryOptions) {
   return readNotes(await location(ctx, options), options.scope)
 }
 
-export async function changeMemory(project: string, options: MemoryOptions, key: string, value: string | null) {
+// Bind the comparison to one preference. Edits to unrelated keys can proceed.
+function entry(ctx: Project, folder: string, scope: Scope, key: string, notes: Note[]) {
+  const value = notes.find(note => note.key === key)?.value ?? null
+  const owner = scope === 'project'
+    ? ctx.projectId
+    : folder
+  const etag = createHash('sha256').update(JSON.stringify([scope, owner, key, value])).digest('hex')
+  return { scope, key, value, etag }
+}
+
+export async function getMemory(project: string, options: MemoryOptions, key: string) {
+  keyOf(key)
+  const ctx = await openProject(project)
+  const folder = await location(ctx, options)
+  return entry(ctx, folder, options.scope, key, await readNotes(folder, options.scope))
+}
+
+export async function changeMemory(project: string, options: MemoryOptions, key: string, value: string | null, ifMatch?: string) {
   keyOf(key)
   if (value !== null && (!value.trim() || /^## /m.test(value.trim())))
     throw new Error('内容不能为空或包含二级标题')
@@ -90,6 +108,8 @@ export async function changeMemory(project: string, options: MemoryOptions, key:
   })
   try {
     const notes = await readNotes(folder, options.scope)
+    if (ifMatch !== undefined && entry(ctx, folder, options.scope, key, notes).etag !== ifMatch)
+      throw new Error('记忆已变化或目标不匹配，请重新读取并核对后再修改')
     const updated = notes.filter(note => note.key !== key)
     if (value !== null) {
       updated.push({

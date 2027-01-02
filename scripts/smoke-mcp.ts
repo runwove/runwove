@@ -121,6 +121,14 @@ async function start() {
       ...cursor(approved),
       stage: 'storyboard',
     })
+    const preference = { projectId, key: '开场' }
+    const initial = await call('project_memory_get', preference)
+    assert.equal(initial.value, null)
+    await call('project_memory_set', {
+      ...preference,
+      value: '第一句直接演示',
+      ifMatch: initial.etag,
+    })
     const paused = await call('workflow_pause', cursor(storyboard))
     assert.equal(paused.status, 'paused')
     return { paused, workflow, first: pending.revision }
@@ -130,18 +138,53 @@ async function start() {
   }
 }
 
+async function preferences(host: Awaited<ReturnType<typeof connect>>, projectId: unknown) {
+  const { call, denied, client } = host
+  const item = { projectId, key: '开场' }
+  const command = (...args: string[]) => cli('memory', ...args, '--project', project)
+  const tools = (await client.listTools()).tools
+  assert.equal(tools.find(tool => tool.name === 'project_memory_get')?.annotations?.readOnlyHint, true)
+  assert.equal(tools.find(tool => tool.name === 'project_memory_remove')?.annotations?.destructiveHint, true)
+  command('set', '私有偏好', '仅在用户范围使用', '--scope', 'user')
+  assert.deepEqual(await call('project_memory_keys', { projectId }), {
+    keys: ['开场'],
+  })
+  const first = await call('project_memory_get', item)
+  assert.deepEqual(first, command('get', item.key))
+  assert.equal(first.value, '第一句直接演示')
+  assert.equal((await call('project_memory_get', { projectId, key: '私有偏好' })).value, null)
+  await denied('project_memory_get', { ...item, scope: 'user' }, /scope|invalid/i)
+  await denied('project_memory_remove', item, /ifMatch|invalid/i)
+  const stale = { ...item, ifMatch: first.etag }
+  const tag = String(first.etag)
+  assert.throws(() => command('remove', item.key, '--if-match', tag, '--if-match', tag), /仅用于/)
+  assert.throws(() => command('remove', item.key, '--group', '系列'), /--scope group/)
+  command('set', item.key, '先展示变化', '--if-match', tag)
+  await denied('project_memory_remove', stale, /已变化/)
+  await denied('project_memory_set', { ...stale, value: '旧工作台写入' }, /已变化/)
+  assert.throws(() => command('remove', item.key, '--if-match', tag), /已变化/)
+  const latest = await call('project_memory_get', item)
+  assert.equal(latest.value, '先展示变化')
+  await call('project_memory_remove', { ...item, ifMatch: latest.etag })
+  assert.deepEqual(command('list'), [])
+  assert.equal(command('get', '私有偏好', '--scope', 'user').value, '仅在用户范围使用')
+}
+
 async function verify() {
   const other = cli('project', 'create', external)
   const { paused, workflow, first } = await start()
   const { projectId, runId } = paused
   assert.equal(cli('status', project).runId, runId)
-  const { client, call, denied } = await connect(home)
+  const host = await connect(home)
+  const { client, call, denied } = host
   try {
     assert.ok(!(await client.listTools()).tools.some(tool => tool.name === 'workflow_install'))
     const { projects } = await call('workflow_search')
     assert.ok(Array.isArray(projects) && projects.length === 1 && projects[0].projectId === projectId)
     await denied('workflow_status', { projectId: other.projectId }, /当前范围/)
     await denied('workflow_recovery', { projectId: other.projectId }, /当前范围/)
+    assert.ok(!JSON.stringify(await call('workflow_status', { projectId })).includes('第一句直接演示'))
+    await preferences(host, projectId)
     const removal = cli('uninstall', ref)
     cli('uninstall', ref, '--allow', removal.planId)
     await denied('workflow_status', { projectId }, /恢复原包/)
@@ -187,6 +230,14 @@ async function verify() {
   const single = await connect(home, '--project', external)
   try {
     await single.denied('workflow_result', { projectId }, /当前范围/)
+    await single.denied('project_memory_keys', { projectId }, /当前范围/)
+    await single.denied('project_memory_set', {
+      projectId,
+      key: '开场',
+      value: '超出范围',
+      ifMatch: '0'.repeat(64),
+    }, /当前范围/)
+    assert.deepEqual(await single.call('project_memory_keys', { projectId: other.projectId }), { keys: [] })
     await single.denied('workflow_run', { ...workflow, title: '其他项目' }, /指定项目/)
     const run = await single.call('workflow_run', { ...workflow, projectId: other.projectId })
     assert.equal(run.projectId, other.projectId)
@@ -198,7 +249,7 @@ async function verify() {
 
 try {
   await verify()
-  console.log('MCP smoke passed: import, review, retry, session handoff, history and scope.')
+  console.log('MCP smoke passed: import, review, retry, session handoff, memory conflicts, history and scope.')
 }
 finally {
   await rm(root, { recursive: true, force: true })

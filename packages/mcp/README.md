@@ -51,12 +51,16 @@ args = [
 | `workflow_run` | 提供 `ref`、`digest`、普通参数及新项目的 `title` 或已有项目的 `projectId`。只在开始新运行时调用 |
 | `workflow_recovery` | 缺包时传同一 `projectId` 离线检查项目、运行、来源、版本和摘要。只读，不返回任务内容。由获准访问该项目的 CLI 用 `restore` 恢复后重读状态 |
 | `workflow_status` / `skill_get` | 传 `projectId` 查询当前运行并校验产物。读取技能另传清单内的 `name` |
+| `project_memory_keys` / `project_memory_get` | 传 `projectId` 查看项目偏好名称。读取单条另传 `key`，返回 `value` 和 `etag`，未设置时 `value` 为 `null` |
+| `project_memory_set` / `project_memory_remove` | 仅按用户明确要求保存或删除。传原 `projectId`、`key` 和 `ifMatch`（刚读取的 `etag`），保存时另传 `value` |
 | `workflow_configure` / `workflow_stage` | 传普通输入、配置或下一阶段的 `stage` |
 | `workflow_submit` | 传 `id`、项目内相对 `path` 和可选上游 ID 数组 `from`。文件必须已经存在 |
 | `workflow_review` | 按用户明确决定传 `id`、`artifactRevision` 和 `decision`。通过用 `approve`，退回用 `reject` 并带 `feedback` |
 | `workflow_pause` / `workflow_resume` / `workflow_finish` / `workflow_cancel` | 分别暂停、恢复、校验交付条件后结束、取消后续工作 |
 | `workflow_result` | 按 `projectId` 列出产物及历史运行 ID，可指定 `runId` 读取历史 |
 | `artifact_get` / `artifact_impact` | 按 `projectId`、`id` 查看影响范围。读取小型文本快照另传 `runId`、`artifactRevision`，被退回的修订可在 `artifact.feedback` 中查看当时的意见 |
+
+项目偏好工具只访问连接范围内的单个项目，不接受其他记忆范围或目录。新增也需要先读。若原值已变化，重读后请用户核对。偏好不进入运行状态，不改变修订号或审批，也不能作为用户授权。旧版连接以实际工具列表为准。
 
 所有推进已有运行的操作均须带上同一状态中的 `projectId`、`runId`、`revision` 和 `requestId`。审核目标来自 `pending.id` 和 `pending.revision`，与运行修订号可能不同。相同请求重试必须保留原操作、目标和文件内容。发现冲突或响应丢失时先查状态，禁止把旧审批套在新修订上。
 
