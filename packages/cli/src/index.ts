@@ -10,7 +10,7 @@ const help = `Runwove · 本地工作流
   runwove setup --upgrade              备份并更新未改动的官方技能或切换 CLI 位置
   runwove view <ID> [--no-open]       临时打开当前阶段的交互界面
   runwove import [工程] [--output 新目录]  预览工作流草稿，确认后附加 --allow 计划ID
-  runwove init [目录] [--name 名称]     创建 Host 工作流模板
+  runwove init [目录] [--name 名称] [--author 账号名] [--license 许可]  创建本地 Host 模板
   runwove dev [目录] [--once]          打开调试工作台，或检查一次后退出
   runwove mcp [--project 目录]          启动本地 MCP 服务，可用 --source 指定待导入包
   runwove install builtin:video-production  预览 CLI 内置视频工作流
@@ -146,6 +146,8 @@ async function main() {
       'once': { type: 'boolean' },
       'no-open': { type: 'boolean' },
       'name': { type: 'string' },
+      'author': { type: 'string', multiple: true },
+      'license': { type: 'string', multiple: true },
       'match': { type: 'string', multiple: true },
       'revoked': { type: 'boolean' },
       'output': { type: 'string' },
@@ -183,6 +185,10 @@ async function main() {
   if (values.help) {
     console.log(help)
     return
+  }
+  for (const field of ['author', 'license'] as const) {
+    if (values[field] && (command !== 'init' || values[field].length !== 1))
+      throw new Error(`--${field} 仅用于 init，且只能指定一次`)
   }
   if (values.match && (command !== 'subscriptions' || values.match.length !== 1))
     throw new Error('--match 仅用于 subscriptions，且只能指定一次')
@@ -388,10 +394,13 @@ async function main() {
     return
   }
   if (command === 'init') {
-    if (positionals.length > 2 || Object.keys(values).some(key => !['name', 'json'].includes(key)))
-      throw new Error('用法 runwove init [目录] [--name 名称]')
+    if (positionals.length > 2 || Object.keys(values).some(key => !['name', 'author', 'license', 'json'].includes(key)))
+      throw new Error('用法 runwove init [目录] [--name 名称] [--author 账号名] [--license 许可] [--json]')
     const { initWorkflow } = await import('@runwove/runtime-local')
-    const created = await initWorkflow(source, values.name)
+    const created = await initWorkflow(source, values.name, {
+      author: values.author?.[0],
+      license: values.license?.[0],
+    })
     console.log(values.json
       ? JSON.stringify(created)
       : `✓ ${created.name} · ${created.root}\n${created.files.join('\n')}\n进入源目录后运行 runwove dev 开始调试。`)

@@ -91,6 +91,15 @@ node "$bin" dev ./my-article --input 'topic=一杯咖啡的旅程'
 4. 让工作台的 CLI 或 MCP 使用终端打印的 `RUNWOVE_HOME` 连接同一个调试目录。用项目名找回当前任务并提交文件，在浏览器刷新审阅。作者可展开调试记录查看运行修订、输入、配置和产物。
 5. 修改源文件后可用另一个项目名试跑新快照。旧项目保留原指引和产物。想交给其他用户时，从源目录执行 `node "$bin" pack ./my-article --check`，核对后再[打包](#打包与安装)。
 
+准备分享模板时，源码版 `init` 可以分别指定 `--author` 和 `--license`。作者填写内测账号名，省略 @。许可由作者选择。省略的字段不会自动填写。以下示例假设作者账号为 `studio-one`，已自行选择 MIT 许可。
+
+```sh
+node "$bin" init ./reader-trial --author studio-one --license MIT
+node "$bin" publish ./reader-trial --check
+```
+
+两步都在本机完成，不读取登录凭据或提交审核。检查通过后仍需核对发布账号和实际分享范围。已有源码目录及 npm 版 `0.1.0-beta.1` 可在 `runwove.yaml` 顶层填写 `author` 和 `license`，无需重新初始化。
+
 调试数据按源目录的真实路径存入本机数据目录的 `development/` 下，退出后保留。调试版本带内容摘要，正式包使用作者在清单中填写的版本。移动源目录会得到单独的调试目录。不要将调试数据目录作为工作流源目录。
 
 只检查一次时运行 `node "$bin" dev ./my-article --once --stage write --input topic=咖啡 --json`。该命令返回清单、各阶段指引、普通参数、文件计划及诊断。当前阶段就绪返回 0，有阻塞项返回 2，命令或源包无效返回 1。仅需要基本检查时可用更轻量的 `validate` 或 `doctor`。

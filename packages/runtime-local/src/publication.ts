@@ -13,6 +13,15 @@ const requiredFields = [
   'license',
 ] as const
 
+export function publicationFieldError(field: typeof requiredFields[number], value?: string) {
+  if (!value?.trim())
+    return `请填写 ${field}`
+  if (field === 'author' && !/^[a-z][a-z0-9-]{2,31}$/.test(value))
+    return 'author 请填写注册中心账号名，省略 @'
+  if (field === 'version' && semver.valid(value) !== value)
+    return 'version 请使用规范的版本号，例如 1.0.0'
+}
+
 // A local package can be valid without satisfying the registry's publication rules.
 export async function inspectPublication(source: string) {
   const fileHashes: string[] = []
@@ -21,14 +30,7 @@ export async function inspectPublication(source: string) {
   const { findings, files, bytes } = report
   const path = 'runwove.yaml'
   for (const field of requiredFields) {
-    const value = manifest[field]
-    let message
-    if (!value?.trim())
-      message = `请填写 ${field}`
-    else if (field === 'author' && !/^[a-z][a-z0-9-]{2,31}$/.test(value))
-      message = 'author 请填写注册中心账号名，省略 @'
-    else if (field === 'version' && semver.valid(value) !== value)
-      message = 'version 请使用规范的版本号，例如 1.0.0'
+    const message = publicationFieldError(field, manifest[field])
     if (message) {
       findings.push({
         code: 'metadata',

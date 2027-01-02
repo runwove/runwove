@@ -30,6 +30,8 @@ pnpm dlx runwove pack my-article --check
 pnpm dlx runwove pack my-article --output my-article.zip
 ```
 
+创建模板时如需发布信息，先检查 `runwove --help` 是否列出 `init` 的 `--author` 和 `--license`。两者均可省略。作者填写不带 @ 的账号名，许可由作者选择。也可稍后在 `runwove.yaml` 顶层补齐。用 `runwove publish my-article --check` 离线检查，创建和检查都不会上传文件。
+
 作者可以用 `runwove import ./existing --output ./draft --name coffee-video` 预览已有工程的工作流草稿。确认后追加 `--allow <planId>`，只在新目录保存。原工程脚本不执行，原文、凭据与历史产物不复制。补齐技能占位说明、审核流程和产物后，再用 `runwove dev ./draft` 调试。用 `pack --check --json` 核对待分享文件，打包时可以附加 `--allow <digest>` 锁定已核对的内容。
 
 项目缺包时先执行 `runwove restore --project <目录> --json` 离线查找原包。找不到时可用 `--source <原目录或 ZIP>` 恢复普通导入，或用 `--registry` 从原订阅下载。核对预览后加 `--allow <planId>`，详见[恢复项目原包](https://github.com/runwove/runwove#恢复项目原包)。

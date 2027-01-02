@@ -226,8 +226,49 @@ async function handoff() {
   assert.equal(cli('pack', source, '--check').digest, digest)
 }
 
+function publicationTemplate() {
+  const fresh = join(dir, 'first-publication')
+  for (const args of [
+    [
+      'init',
+      fresh,
+      '--author',
+      'studio',
+      '--author',
+      'other',
+    ],
+    [
+      'init',
+      fresh,
+      '--license',
+      'MIT',
+      '--license',
+      'ISC',
+    ],
+    ['pack', source, '--author', 'studio'],
+    [
+      'dev',
+      source,
+      '--once',
+      '--license',
+      'MIT',
+    ],
+  ]) {
+    const result = spawnSync(process.execPath, [bin, ...args, '--json'], { env, encoding: 'utf8' })
+    assert.equal(result.status, 1)
+    assert.match(JSON.parse(result.stderr).error, /仅用于 init/)
+  }
+  const created = cli('init', fresh, '--name', 'first', '--author', 'studio', '--license', 'MIT')
+  assert.equal(created.name, 'first')
+  const report = cli('publish', fresh, '--check')
+  assert.equal(report.ready, true)
+  assert.deepEqual(report.files, created.files)
+  assert.equal(report.planId, undefined)
+}
+
 try {
   cli('init', source)
+  publicationTemplate()
   const report = cli('dev', source, '--once', '--input', 'topic=主题')
   assert.equal(report.diagnostics.ready, true)
   await debug()

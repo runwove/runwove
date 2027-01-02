@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createLocalRun, createProject, developmentWorkspace, initWorkflow, inspectDraft, installDraft, listWorkflows, packWorkflow, status } from '@runwove/runtime-local'
+import { createLocalRun, createProject, developmentWorkspace, initWorkflow, inspectDraft, inspectPublication, installDraft, listWorkflows, packWorkflow, status } from '@runwove/runtime-local'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 let dir: string
@@ -13,6 +13,7 @@ beforeEach(async ({ onTestFinished }) => {
   vi.stubEnv('RUNWOVE_HOME', join(dir, 'home'))
   onTestFinished(async () => {
     vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
     await rm(dir, { recursive: true, force: true })
   })
 })
@@ -27,11 +28,56 @@ it('creates a runnable host template without overwriting concurrent files', asyn
   expect((await readdir(source)).sort()).toEqual(['WORKFLOW.md', 'runwove.yaml'])
   const draft = await inspectDraft(source)
   expect(draft.manifest.name).toBe('my-article')
+  expect(draft.manifest).not.toHaveProperty('author')
+  expect(draft.manifest).not.toHaveProperty('license')
   expect(draft.diagnostics.ready).toBe(false)
   expect(draft.plan.files).toEqual(['WORKFLOW.md', 'runwove.yaml'])
   await writeFile(join(source, 'WORKFLOW.md'), 'custom')
   await expect(initWorkflow(source)).rejects.toThrow(/已存在/)
   expect(await readFile(join(source, 'WORKFLOW.md'), 'utf8')).toBe('custom')
+})
+
+it('creates an offline template with only the publication fields the author supplied', async () => {
+  const send = vi.fn()
+  vi.stubGlobal('fetch', send)
+  const fields = { author: 'studio-one', license: '试用许可: 仅供内测 #1' }
+  await initWorkflow(source, 'reader-trial', fields)
+  const { manifest, report } = await inspectPublication(source)
+  expect(manifest).toMatchObject({ ...fields, name: 'reader-trial', version: '0.1.0' })
+  expect(report).toMatchObject({
+    ready: true,
+    files: ['WORKFLOW.md', 'runwove.yaml'],
+  })
+  await expect(initWorkflow(source, 'renamed', { license: 'MIT' })).rejects.toThrow('已存在')
+  expect((await inspectPublication(source)).report.digest).toBe(report.digest)
+  for (const key of ['author', 'license'] as const) {
+    const path = join(dir, key)
+    await initWorkflow(path, undefined, { [key]: fields[key] })
+    const partial = await inspectPublication(path)
+    expect(partial.manifest[key]).toBe(fields[key])
+    expect(partial.report.findings.map(issue => issue.field)).toEqual([
+      key === 'author'
+        ? 'license'
+        : 'author',
+    ])
+  }
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('rejects malformed publication fields before creating the source directory', async () => {
+  for (const metadata of [
+    { author: '@alice' },
+    { author: 'ab' },
+    { author: 'ALICE' },
+    { license: '  ' },
+    { license: 'MIT\nauthor: other' },
+    {
+      license: 'x'.repeat(4097),
+    },
+  ]) {
+    await expect(initWorkflow(source, undefined, metadata)).rejects.toThrow(/author|license/)
+  }
+  expect(await readdir(dir)).toEqual([])
 })
 
 it('refuses project directories and existing symbolic links', async () => {

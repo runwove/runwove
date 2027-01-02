@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { link, mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 import { stringify } from 'yaml'
+import { publicationFieldError } from './publication'
 import { localHome } from './registry'
 import { fileInfo, loadWorkflow } from './workflow'
 
@@ -27,13 +28,25 @@ export function workflowName(path: string, name?: string) {
   return id
 }
 
-export async function initWorkflow(target: string, name?: string) {
+export async function initWorkflow(target: string, name?: string, metadata: Pick<HostManifest, 'author' | 'license'> = {}) {
+  for (const field of ['author', 'license'] as const) {
+    const value = metadata[field]
+    if (value === undefined)
+      continue
+    const error = publicationFieldError(field, value)
+    if (error)
+      throw new Error(error)
+  }
+  if (metadata.license && (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(metadata.license) || [...metadata.license].length > 4096))
+    throw new Error('license 须为不超过 4096 个字符的单行文本')
   const path = resolve(target)
   const manifest: HostManifest = {
     schemaVersion: 1,
     kind: 'workflow',
     name: workflowName(path, name),
     version: '0.1.0',
+    author: metadata.author,
+    license: metadata.license,
     title: '主题短文',
     description: '先确认提纲，再交付短文',
     runtime: { mode: 'host' },
