@@ -56,7 +56,7 @@ args = [
 | `workflow_review` | 按用户明确决定传 `id`、`artifactRevision` 和 `decision`。通过用 `approve`，退回用 `reject` 并带 `feedback` |
 | `workflow_pause` / `workflow_resume` / `workflow_finish` / `workflow_cancel` | 分别暂停、恢复、校验交付条件后结束、取消后续工作 |
 | `workflow_result` | 按 `projectId` 列出产物及历史运行 ID，可指定 `runId` 读取历史 |
-| `artifact_get` / `artifact_impact` | 按 `projectId`、`id` 查看影响范围。读取小型文本快照另传 `runId`、`artifactRevision` |
+| `artifact_get` / `artifact_impact` | 按 `projectId`、`id` 查看影响范围。读取小型文本快照另传 `runId`、`artifactRevision`，被退回的修订可在 `artifact.feedback` 中查看当时的意见 |
 
 所有推进已有运行的操作均须带上同一状态中的 `projectId`、`runId`、`revision` 和 `requestId`。审核目标来自 `pending.id` 和 `pending.revision`，与运行修订号可能不同。相同请求重试必须保留原操作、目标和文件内容。发现冲突或响应丢失时先查状态，禁止把旧审批套在新修订上。
 

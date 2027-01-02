@@ -74,6 +74,7 @@ try {
     await page.getByText('已退回', { exact: false }).waitFor()
     state = cli('status')
     assert.equal(state.feedback, '缩短开头')
+    const firstRevision = state.artifacts.at(-1).revision
     const { client, call } = await connect(root)
     try {
       const { projectId } = state
@@ -91,6 +92,22 @@ try {
     finally {
       await client.close()
     }
+    const feedback = page.getByText('缩短开头', { exact: true })
+    assert.equal(await feedback.count(), 0)
+    await page.locator('.outputs button').filter({ hasText: '已退回' }).click()
+    await page.getByText('第一稿', { exact: true }).waitFor()
+    await page.getByText(`修订 ${firstRevision} · 修改意见`).waitFor()
+    await feedback.waitFor()
+    assert.equal(await button('确认通过').count(), 0)
+    assert.equal(await button('退回修改').count(), 0)
+    if (process.env.RUNWOVE_SCREENSHOTS) {
+      await page.screenshot({
+        path: join(process.env.RUNWOVE_SCREENSHOTS, 'rejected-feedback.png'),
+      })
+    }
+    await page.locator('.outputs button').filter({ hasText: '待审阅' }).click()
+    await page.getByText('第二稿', { exact: true }).waitFor()
+    assert.equal(await feedback.count(), 0)
     await button('确认通过').click()
     await page.getByText('已通过', { exact: false }).waitFor()
     assert.equal(cli('status').artifacts.at(-1).status, 'approved')

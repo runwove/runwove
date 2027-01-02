@@ -168,6 +168,8 @@ async function verify() {
       artifactRevision: first,
     })
     assert.equal(firstDraft.content, '第一稿')
+    assert.ok(firstDraft.artifact && typeof firstDraft.artifact === 'object' && 'feedback' in firstDraft.artifact)
+    assert.equal(firstDraft.artifact.feedback, '改开头')
     const { affected } = await call('artifact_impact', { projectId, id: 'script' })
     assert.ok(Array.isArray(affected) && affected.length === 1)
     await call('workflow_cancel', cursor(resumed))
@@ -176,6 +178,8 @@ async function verify() {
     const result = await call('workflow_result', { projectId, runId })
     assert.equal(result.status, 'cancelled')
     assert.ok(Array.isArray(result.artifacts) && result.artifacts.length === 2)
+    assert.equal(result.artifacts[0].feedback, '改开头')
+    assert.equal(result.artifacts[1].feedback, undefined)
   }
   finally {
     await client.close()

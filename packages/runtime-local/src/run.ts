@@ -211,7 +211,7 @@ async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action,
       throw new Error('没有待审产物')
     if (action.type === 'reject') {
       pending.status = 'rejected'
-      run.feedback = action.feedback
+      pending.feedback = action.feedback
       return
     }
     if ((await changedFiles(ctx, currentArtifacts(run))).length)
@@ -291,7 +291,6 @@ async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action,
     return bundle(ctx, run, workflow, action)
   if (action.type === 'submit') {
     await submit(ctx, run, workflow.manifest, action.id, action.path, action.from)
-    delete run.feedback
     return
   }
   if (action.type !== 'finish')

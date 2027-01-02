@@ -373,6 +373,10 @@ pnpm dev artifact show final --at "$AT" --project ./demo --output 旧版.mp4
 
 `history` 列出运行 ID，`list` 和 `show` 默认读取当前运行。查看归档记录时指定 `--run`，用 `--at` 选择该产物的修订号。256 KiB 以内的文本可直接查看，媒体和大文件用 `--output` 导出到项目根目录同扩展名的新文件。读取时校验快照，导出不会覆盖原件或改变审批状态。复用旧版时重新提交并审阅。
 
+退回时，修改意见保存在本机对应的产物修订上。用 `artifact show --json` 查看该稿的 `artifact.feedback`，或在本机预览中选择已退回的版本。`status` 顶层的 `feedback` 只提示当前阶段最近提交且被退回的那一稿。切换阶段或提交新版后，仍可按修订号回看原意见。
+
+此行为适用于当前源码。读取 beta.2 等旧项目时，只能关联项目中仍保留的最后一条意见。查看历史不改写文件。
+
 ### 工作流包与项目产物
 
 `pack` 面向工作流作者。请用独立的工作流源目录打包。视频示例的 ZIP 只有 `runwove.yaml`、`WORKFLOW.md` 和 `skills/writing/SKILL.md`。清单中的 `artifacts` 和 `outputs` 只定义交付要求。运行时生成的文稿、分镜和 MP4 留在用户本机项目目录。视频示例 1.2.0 审阅成片后即可完成，旧项目继续绑定原版本。

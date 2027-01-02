@@ -36,6 +36,7 @@ const artifact = T.Object({
   size: T.Integer({ minimum: 1 }),
   mimeType: T.String(),
   upstream: T.Array(T.Integer()),
+  feedback: T.Optional(T.String()),
   status: T.Union([
     T.Literal('pending'),
     T.Literal('approved'),
@@ -151,7 +152,24 @@ async function readState(ctx: Project, name: string) {
   const data: unknown = JSON.parse(await readFile(file, 'utf8'))
   if (!Value.Check(state, data) || data.projectId !== ctx.projectId)
     throw new Error('项目状态无效或项目 ID 不匹配')
+  // Older projects kept only the latest rejection on the run. Migrate in memory
+  // so inspecting a snapshot never rewrites the project or its history.
+  if (data.feedback !== undefined) {
+    const rejected = data.artifacts.findLast(item => item.status === 'rejected')
+    if (rejected)
+      rejected.feedback ??= data.feedback
+  }
+  syncFeedback(data)
   return data
+}
+
+// Keep the existing status field for clients resuming the current task.
+function syncFeedback(run: Run) {
+  const latest = run.artifacts.at(-1)
+  if (latest?.status === 'rejected' && latest.stage === run.stage && latest.feedback !== undefined)
+    run.feedback = latest.feedback
+  else
+    delete run.feedback
 }
 
 export async function projectRun(ctx: Project, runId?: string): Promise<Run> {
@@ -209,6 +227,7 @@ export async function mutate(ctx: Project, change: (previous?: Run) => Promise<R
     const run = await change(previous)
     if (previousId === run.runId && revision === run.revision)
       return run
+    syncFeedback(run)
     if (!Value.Check(state, run))
       throw new Error('无法保存无效状态')
     if (previous && previousId !== run.runId)

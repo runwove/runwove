@@ -61,6 +61,56 @@ it('resumes a pending review without changing project identity or losing the pin
   expect(await readFile(join(root, '.runwove/history', `${runId}.json`), 'utf8')).toContain('cancelled')
 })
 
+it('keeps each rejection with its revision across stages, retries and archived runs', async () => {
+  const { runId } = current
+  await writeFile(join(root, submit.path), '第一稿')
+  const first = (await act(submit)).pending!
+  const reject = { type: 'reject', feedback: '修改开头' } as const
+  const saved = await send(reject)
+  await expect(send({ ...reject, feedback: '改标题' })).rejects.toThrow(/不同内容/)
+  expect(await act(reject)).toMatchObject({ revision: saved.revision, feedback: reject.feedback })
+  await act({ type: 'pause' })
+  expect((await act({ type: 'resume' })).feedback).toBe(reject.feedback)
+  expect((await act({ type: 'stage', stage: 'storyboard' })).feedback).toBeUndefined()
+  expect((await act({ type: 'stage', stage: 'script' })).feedback).toBe(reject.feedback)
+
+  await writeFile(join(root, submit.path), '第二稿')
+  const next = await act(submit)
+  expect(next.feedback).toBeUndefined()
+  expect(next.pending?.feedback).toBeUndefined()
+  await act({ type: 'reject', feedback: '缩短结尾' })
+  await act({ type: 'cancel' })
+  expect((await startRun(root, pin)).feedback).toBeUndefined()
+  expect((await listArtifacts(root, runId)).artifacts.map(item => item.feedback)).toEqual(['修改开头', '缩短结尾'])
+  expect(await showArtifact(root, 'script', first.revision, { runId })).toMatchObject({
+    content: '第一稿',
+    artifact: { status: 'rejected', feedback: '修改开头' },
+  })
+})
+
+it('reads legacy feedback without rewriting state until the next mutation', async () => {
+  await writeFile(join(root, submit.path), '第一稿')
+  await act(submit)
+  await act({ type: 'reject', feedback: '重写' })
+  const file = join(root, '.runwove/state.json')
+  const legacy = JSON.parse(await readFile(file, 'utf8'))
+  delete legacy.artifacts[0].feedback
+  legacy.stage = 'storyboard'
+  const original = JSON.stringify(legacy)
+  await writeFile(file, original)
+  const restored = await status(root, true)
+  expect(restored.feedback).toBeUndefined()
+  expect(restored.artifacts[0]?.feedback).toBe('重写')
+  expect(await readFile(file, 'utf8')).toBe(original)
+  await act({ type: 'stage', stage: 'script' })
+  await writeFile(join(root, submit.path), '第二稿')
+  await act(submit)
+  const persisted = JSON.parse(await readFile(file, 'utf8'))
+  expect(persisted.feedback).toBeUndefined()
+  expect(persisted.artifacts[0].feedback).toBe('重写')
+  expect(persisted.artifacts[1].feedback).toBeUndefined()
+})
+
 it('serializes duplicate writers and rejects stale or changed payloads', async () => {
   await writeFile(join(root, submit.path), '初稿')
   const [first, second] = await Promise.all([

@@ -209,9 +209,15 @@ async function handoff() {
       const saved = user('status', '--verify', '--project', found.root)
       assert.equal(saved.runId, run.runId)
       assert.equal(saved.feedback, '补充结尾')
+      const first = saved.artifacts.at(-1)
+      assert.equal(first.feedback, '补充结尾')
       run = saved
       await writeFile(join(project, path), '# 第二稿')
       act('submit', id, path, '--from', 'outline')
+      assert.equal(run.feedback, undefined)
+      const draft = user('artifact', 'show', id, '--at', String(first.revision), '--project', project)
+      assert.equal(draft.content, '# article')
+      assert.equal(draft.artifact.feedback, '补充结尾')
     }
     act('approve')
   }

@@ -318,8 +318,9 @@ onMounted(() => refresh(true))
               <p v-if="!run.artifacts.length">
                 工作台提交的各版文件会列在这里。
               </p>
-              <div v-if="run.feedback" class="note">
-                <b>修改意见</b><p>{{ run.feedback }}</p>
+              <div v-if="selected?.status === 'rejected' && selected.feedback" class="note">
+                <b>修订 {{ selected.revision }} · 修改意见</b>
+                <p>{{ selected.feedback }}</p>
               </div>
               <div class="note">
                 <b><Folder />本机项目目录</b>
