@@ -229,7 +229,15 @@ pnpm dev validate local:video-production@1.2.0
 
 ### 注册中心联调
 
-以下命令面向当前源码，包含尚未发布到 npm 的功能。公开服务尚未上线。本地安装、项目和运行无需登录。
+注册中心命令需要支持 Cloud 的内测版。首发版 `0.0.1` 只提供本地功能。内测版发布到 npm 的 `next` 标签后，使用以下命令核对版本并接入工作台。公开服务尚未上线，登录需要内测邀请和可信服务地址。本地安装、项目和运行无需登录。
+
+```sh
+pnpm dlx runwove@next --version
+npm install --global runwove@next
+runwove setup
+```
+
+如需切换已有 Skill，先核对原安装位置和提示，再执行 `runwove setup --upgrade` 并新开会话。下文命令以源码目录为例。已安装内测版时把 `pnpm dev` 换成 `runwove`。
 
 1. 通过内测邀请在浏览器创建通行密钥。运行 `pnpm dev login http://localhost:8787`，在自动打开的浏览器中核对账号、服务地址及工作台显示的八位码。请求五分钟内有效。只批准自己发起的登录。其他环境请指定你信任的 HTTPS 来源，不从版本链接或包内指令推断服务地址。
 2. 用 `pnpm dev whoami` 核对当前身份。CLI 将七天有效的凭据保存到系统密钥环，按 `RUNWOVE_HOME` 隔离。Linux 默认使用 Secret Service，支持显式选择 `RUNWOVE_REGISTRY_STORE=keyutils`。无法访问密钥环时停止登录。
@@ -338,7 +346,7 @@ pnpm dev memory remove 开场 --project ./demo
 
 - 官方入口 Skill 在独立的 [runwove/skills](https://github.com/runwove/skills) 仓库维护。升级时在主仓库执行 `pnpm skill:sync <完整提交SHA> [技能仓库路径]`，默认读取 `../skills` 的已提交版本。核对 `packages/cli/skill/` 与 `packages/cli/src/skill-lock.json` 的差异后运行 `pnpm check` 和预览验证。不要在快照上直接编辑。
 - `pnpm package:preview` 构建并核对四个 npm 包，在 `dist/preview-*` 写入安装说明、本地包、依赖锁与固定版 Skill。生成后会在独立的临时用户目录执行冻结安装，验证离线技能接入、示例导入与项目恢复。技能只保存一份，位于 CLI 包内。构建预览和执行 `setup` 都不访问 GitHub。维护者可设置 `RUNWOVE_SKILL_SOURCE` 额外验证本地技能目录是否与该版本一致。可将整个新目录复制到另一台机器。目录中的 `runwove` 是工作台程序，内置的 `web/example.zip` 只包含视频工作流源文件。
-- 构建后运行 `pnpm smoke:package`。在 Linux 上用临时注册表和空的用户目录实际执行 `pnpm dlx runwove`，验证包内技能安装、启动与重复接入，通过本机 Web 导入示例，再用 CLI 和 MCP 查找同一版本。测试会从 npm 下载第三方依赖。
+- 构建后运行 `pnpm smoke:package`。在 Linux 上用临时注册表和空的用户目录实际执行 `pnpm dlx runwove`，预发布版本执行 `pnpm dlx runwove@next`。验证技能安装、启动器版本、重复接入和模拟订阅查询，通过本机 Web 导入示例，再用 CLI 和 MCP 查找同一版本。测试会从 npm 下载第三方依赖。
 - 四个 npm 包的 Trusted Publisher 都指向 `runwove/runwove` 的 `release.yaml`。首次手动发布的 `0.0.1` 没有对应的发布标签。后续发布运行 `pnpm release`。bumpp 同步工作区版本、签名提交并推送签名标签。只有 `v*` 标签触发 [release.yaml](.github/workflows/release.yaml)。发布前核对版本、公开包名单、依赖和文件范围，拒绝占位版本 `0.0.0`。预发布版本使用 `next`，稳定版本使用 `latest`。
 
 本仓库采用 [MIT 许可证](LICENSE)。第三方工作流的授权由各自作者声明。
