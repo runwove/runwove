@@ -26,6 +26,8 @@ const help = `Runwove · 本地工作流
   runwove compare cloud:<原版本ID> cloud:<目标版本ID>  查看权限、清单和文件变化
   runwove subscriptions [分页偏移]     列出当前账号已订阅的可下载版本
   runwove subscriptions --match <查找词> [分页偏移]  按标题、名称或名称@版本精确查找订阅
+  runwove subscriptions --revoked [分页偏移]  只查本人已下架的订阅，可加 --match
+  runwove unsubscribe <版本链接> --revoked  预览移除已下架的订阅，确认后附加 --allow 计划ID
   runwove install cloud:<版本ID>       下载并预览已订阅版本，确认后附加 --allow 计划ID
   runwove prepare <名称@版本>           预览依赖环境，确认后附加 --allow 计划ID
   runwove uninstall <名称@版本>         预览卸载，确认后附加 --allow 计划ID
@@ -143,6 +145,7 @@ async function main() {
       'no-open': { type: 'boolean' },
       'name': { type: 'string' },
       'match': { type: 'string', multiple: true },
+      'revoked': { type: 'boolean' },
       'output': { type: 'string' },
       'stage': { type: 'string' },
       'project': { type: 'string' },
@@ -181,6 +184,8 @@ async function main() {
   }
   if (values.match && (command !== 'subscriptions' || values.match.length !== 1))
     throw new Error('--match 仅用于 subscriptions，且只能指定一次')
+  if (values.revoked && command !== 'subscriptions' && command !== 'unsubscribe')
+    throw new Error('--revoked 仅用于 subscriptions 和 unsubscribe')
   if (command === 'restore') {
     if (positionals.length !== 1 || !values.project || values.source === '' || values.allow === ''
       || (values.source && values.registry)
@@ -454,11 +459,11 @@ async function main() {
     const invalid = command === 'compare'
       ? positionals.length !== 3
       : positionals.length > 2
-    if (invalid || (command === 'submission' && positionals.length !== 2) || Object.keys(values).some(key => key !== 'json' && key !== 'match'))
+    if (invalid || (command === 'submission' && positionals.length !== 2) || Object.keys(values).some(key => key !== 'json' && key !== 'match' && key !== 'revoked'))
       throw new Error('注册中心只读命令参数无效，请使用 runwove --help 查看用法')
     const registry = await import('./registry')
     if (command === 'subscriptions')
-      return print(await registry.subscriptions(positionals[1], values.match?.[0]))
+      return print(await registry.subscriptions(positionals[1], values.match?.[0], values.revoked))
     if (command === 'submission')
       return print(await registry.submission(source))
     if (command === 'compare')
@@ -466,9 +471,11 @@ async function main() {
     return print(await registry[command](positionals[1]))
   }
   if (command === 'publish' || command === 'subscribe' || command === 'unsubscribe' || (command === 'install' && source.startsWith('cloud:'))) {
-    if (positionals.length !== 2 || Object.keys(values).some(key => key !== 'json' && key !== 'allow'))
+    if (positionals.length !== 2 || Object.keys(values).some(key => key !== 'json' && key !== 'allow' && key !== 'revoked'))
       throw new Error('注册中心命令参数无效，请使用 runwove --help 查看用法')
     const registry = await import('./registry')
+    if (values.revoked)
+      return print(await registry.removeRevoked(source, values.allow))
     if (command === 'publish')
       return print(await registry.publish(source, values.allow))
     return print(await registry.accessRelease(command, source, values.allow))

@@ -258,6 +258,8 @@ runwove setup
 | `pnpm dev compare cloud:<原版本ID> cloud:<目标版本ID> --json` | 只读。核对权限、清单和文件变化。缺少历史摘要时同名文件列入 files.unknown。新订阅和安装需分别确认，旧项目继续使用原版本 |
 | `pnpm dev subscriptions [分页偏移] --json` | 只读。按返回的 nextOffset 继续查找可下载的订阅 |
 | `pnpm dev subscriptions --match 视频制作 [分页偏移] --json` | 只读。按完整标题、包名或 `名称@版本` 精确匹配本人可下载的订阅，保留不同作者和版本 |
+| `pnpm dev subscriptions --revoked [分页偏移] --json` | 只读。仅列出本人已下架的订阅，可加 `--match`。下架版本不能再下载或从注册中心恢复 |
+| `pnpm dev unsubscribe cloud:<版本ID> --revoked --json` | 预览移除已下架的订阅记录。确认后追加 `--allow <计划ID>`，保留本地安装、项目和其他版本的订阅。使用 `0.1.0-beta.0` 时请在网页「我的订阅 → 已下架的订阅」操作 |
 | `pnpm dev restore --project <目录> --registry --json` | 按项目固定的来源和版本下载原订阅，预览恢复计划。不会自动订阅或升级 |
 | `pnpm dev install cloud:<版本ID> --json` | 下载订阅包，核对 ZIP 和内容摘要，预览本地安装与权限变化 |
 

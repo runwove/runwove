@@ -100,6 +100,8 @@ async function client() {
       await response.body?.cancel()
       if (response.status === 409 && method === 'DELETE')
         throw new Error('订阅已变化（HTTP 409），未执行取消。请重新查询订阅并核对目标')
+      if (response.status === 404 && method === 'GET' && (path.startsWith('subscriptions/revoked?') || /^subscriptions\/revoked\/[^/]+$/.test(path)))
+        throw new Error('找不到已下架的订阅或注册中心不支持此查询（HTTP 404）')
       if (response.status === 404 && method === 'GET' && path.startsWith('subscriptions/'))
         throw new Error('当前账号无可下载的原订阅（HTTP 404），请核对账号和版本是否仍在分发')
       throw new Error(`注册中心拒绝请求（HTTP ${response.status}），请检查会话、版本和授权`)
@@ -292,10 +294,18 @@ export async function submission(source: string) {
   }
 }
 
-async function list(path: 'subscriptions' | 'updates' | 'submissions', offset = '0', match?: string) {
+function revokedSummary(origin: string, item: SubmissionSummary) {
+  const pin = releaseSummary(origin, item)
+  if (pin.state !== 'revoked')
+    throw new Error('注册中心返回的订阅尚未下架')
+  return { ...pin, link: `cloud:${pin.id}` }
+}
+
+async function list(path: 'subscriptions' | 'subscriptions/revoked' | 'updates' | 'submissions', offset = '0', match?: string) {
   if (!/^\d{1,12}$/.test(offset))
     throw new Error('注册中心分页偏移无效')
   const params = new URLSearchParams({ offset })
+  const revoked = path === 'subscriptions/revoked'
   if (match !== undefined) {
     if (!match.trim() || match.length > 4096 || match.includes('\0'))
       throw new Error('请提供有效的工作流标题、名称或名称@版本')
@@ -312,10 +322,12 @@ async function list(path: 'subscriptions' | 'updates' | 'submissions', offset = 
     || (path === 'updates' && !items.every(validUpdate))) {
     throw new Error('注册中心列表无效')
   }
-  if (match !== undefined) {
+  if (match !== undefined || revoked) {
     const matches = items.map((item) => {
-      const pin = releaseSummary(api.origin, item)
-      if (pin.state !== 'published' || ![pin.title, pin.name, `${pin.name}@${pin.version}`].includes(match))
+      const pin = revoked
+        ? revokedSummary(api.origin, item)
+        : releaseSummary(api.origin, item)
+      if ((!revoked && pin.state !== 'published') || (match !== undefined && ![pin.title, pin.name, `${pin.name}@${pin.version}`].includes(match)))
         throw new Error('注册中心返回了不匹配的订阅')
       return pin
     })
@@ -336,7 +348,7 @@ async function list(path: 'subscriptions' | 'updates' | 'submissions', offset = 
 }
 
 export const submissions = (offset?: string) => list('submissions', offset)
-export const subscriptions = (offset?: string, match?: string) => list('subscriptions', offset, match)
+export const subscriptions = (offset?: string, match?: string, revoked = false) => list(revoked ? 'subscriptions/revoked' : 'subscriptions', offset, match)
 export const updates = (offset?: string) => list('updates', offset)
 
 function releaseId(origin: string, source: string) {
@@ -385,6 +397,34 @@ export async function compare(base: string, target: string) {
   }
 }
 
+async function cancelSubscription<T extends { id: string }>(api: Awaited<ReturnType<typeof client>>, target: T, revision: unknown, impact: string, allow?: string) {
+  if (typeof revision !== 'string' || !/^[a-f0-9]{32}$/.test(revision))
+    throw new Error('无法核对订阅记录，已停止取消')
+  const plan = { ...target, impact }
+  // Bind consent to this subscription, including across a remove/add cycle.
+  const planId = api.confirm({ ...plan, revision }, allow)
+  if (!allow)
+    return { ...plan, planId }
+  const response = await api.send(`subscriptions/${target.id}`, 'DELETE', { revision })
+  if (response.status !== 204)
+    throw new Error('未收到有效的取消回执，请检查订阅列表')
+  return { ...target, subscribed: false }
+}
+
+export async function removeRevoked(source: string, allow?: string) {
+  const api = await client()
+  const id = releaseId(api.origin, source)
+  const item = await api.json(`subscriptions/revoked/${id}`)
+  const pin = revokedSummary(api.origin, item)
+  if (pin.id !== id)
+    throw new Error('注册中心返回的订阅与目标不符')
+  return cancelSubscription(api, {
+    operation: 'unsubscribe',
+    origin: api.origin,
+    ...pin,
+  }, item.subscriptionRevision, '此版本已下架。仅移除这条订阅记录，保留本机安装、项目及其他版本的订阅。', allow)
+}
+
 export async function accessRelease(operation: 'subscribe' | 'unsubscribe' | 'install', source: string, allow?: string) {
   const api = await client()
   const id = releaseId(api.origin, source)
@@ -407,21 +447,7 @@ export async function accessRelease(operation: 'subscribe' | 'unsubscribe' | 'in
   if (operation === 'unsubscribe') {
     if (release.subscribed !== true)
       throw new Error('当前账号未订阅此版本，请用 subscriptions 核对订阅')
-    const revision = release.subscriptionRevision
-    if (typeof revision !== 'string' || !/^[a-f0-9]{32}$/.test(revision))
-      throw new Error('无法核对订阅记录，已停止取消')
-    const plan = {
-      ...target,
-      impact: '停止从注册中心下载和恢复此版本，保留本机安装、项目及其他版本的订阅。',
-    }
-    // Bind consent to this subscription, including across a remove/add cycle.
-    const planId = api.confirm({ ...plan, revision }, allow)
-    if (!allow)
-      return { ...plan, planId }
-    const response = await api.send(`subscriptions/${id}`, 'DELETE', { revision })
-    if (response.status !== 204)
-      throw new Error('未收到有效的取消回执，请检查订阅列表')
-    return { ...target, subscribed: false }
+    return cancelSubscription(api, target, release.subscriptionRevision, '停止从注册中心下载和恢复此版本，保留本机安装、项目及其他版本的订阅。', allow)
   }
   if (operation === 'subscribe') {
     const plan = { ...target, manifest: release.manifest, files: release.files }

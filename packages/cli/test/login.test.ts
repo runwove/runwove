@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { login, logout, savedSession } from '../src/login'
-import { subscriptions, whoami } from '../src/registry'
+import { removeRevoked, subscriptions, whoami } from '../src/registry'
 
 const keyring = vi.hoisted(() => ({
   getPassword: vi.fn(),
@@ -136,6 +136,80 @@ it('keeps all exact subscription matches and rejects ignored or mismatched filte
     }))
     await expect(subscriptions('0', title)).rejects.toThrow('注册中心')
   }
+})
+
+it('only removes a verified revoked subscription under its original session and revision', async () => {
+  send.mockResolvedValueOnce(Response.json({ handle, token, expires }))
+  await login(origin, ready)
+  const item = {
+    id,
+    title: '短文',
+    author: 'studio',
+    name: 'article',
+    version: '1.0.0',
+    state: 'revoked',
+    created: Date.now(),
+    digest: 'a'.repeat(64),
+    subscriptionRevision: '1'.repeat(32),
+    reason: 'private',
+  }
+  const source = `cloud:${id}`
+  const page = {
+    items: [item],
+    nextOffset: null,
+  }
+  send.mockResolvedValueOnce(Response.json(page))
+  const found = await subscriptions('0', undefined, true)
+  expect(send.mock.lastCall?.[0]).toBe(`${origin}/v1/subscriptions/revoked?offset=0`)
+  expect(found.items[0]).toMatchObject({ id, link: source, state: 'revoked' })
+  expect(found.items[0]).not.toHaveProperty('reason')
+  send.mockResolvedValueOnce(Response.json({ ...page, match: 'other' }))
+  await expect(subscriptions('0', 'other', true)).rejects.toThrow('不匹配')
+  send.mockResolvedValueOnce(Response.json(item))
+  const preview = await removeRevoked(source)
+  expect(send.mock.lastCall?.[0]).toBe(`${origin}/v1/subscriptions/revoked/${id}`)
+  expect(preview).toMatchObject({
+    id,
+    state: 'revoked',
+    impact: expect.stringContaining('仅移除'),
+  })
+  expect(preview).not.toHaveProperty('subscriptionRevision')
+  expect(preview).not.toHaveProperty('reason')
+  if (!('planId' in preview))
+    throw new Error('missing preview')
+  for (const change of [
+    { state: 'published' },
+    {
+      id: randomUUID(),
+    },
+    { subscriptionRevision: '' },
+    {
+      subscriptionRevision: '2'.repeat(32),
+    },
+    {
+      digest: 'b'.repeat(64),
+    },
+  ]) {
+    send.mockResolvedValueOnce(Response.json({
+      ...item,
+      ...change,
+    }))
+    await expect(removeRevoked(source, preview.planId)).rejects.toThrow()
+  }
+  const session = password
+  password = JSON.stringify({
+    ...JSON.parse(session!),
+    token: secret,
+  })
+  send.mockResolvedValueOnce(Response.json(item))
+  await expect(removeRevoked(source, preview.planId)).rejects.toThrow('重新预览')
+  password = session
+  expect(send.mock.calls.some(([, init]) => init.method === 'DELETE')).toBe(false)
+  send.mockResolvedValueOnce(Response.json(item)).mockResolvedValueOnce(new Response(null, { status: 204 }))
+  expect(await removeRevoked(source, preview.planId)).toMatchObject({ id, subscribed: false })
+  expect(send.mock.lastCall?.[0]).toBe(`${origin}/v1/subscriptions/${id}`)
+  expect(send.mock.lastCall?.[1].method).toBe('DELETE')
+  expect(send.mock.lastCall?.[1].headers['X-Runwove-Subscription']).toBe(item.subscriptionRevision)
 })
 
 it('validates subscription lookup before reading credentials', async () => {
