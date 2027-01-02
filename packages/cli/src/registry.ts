@@ -1,0 +1,248 @@
+import type { HostManifest } from '@runwove/schema'
+import { Buffer } from 'node:buffer'
+import { createHash, createHmac } from 'node:crypto'
+import { lstat, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
+import process from 'node:process'
+import { checkPackage, installWorkflow, loadWorkflow, packWorkflow, prepareWorkflow } from '@runwove/runtime-local'
+
+const maxZip = 2 * 1024 * 1024
+const idPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
+const hashPattern = /^[a-f0-9]{64}$/
+
+function hash(value: Uint8Array | string) {
+  return createHash('sha256').update(value).digest('hex')
+}
+
+async function session() {
+  const file = process.env.RUNWOVE_REGISTRY_SESSION
+  if (!file || !isAbsolute(file))
+    throw new Error('未连接注册中心，请先配置本机测试会话 RUNWOVE_REGISTRY_SESSION')
+  try {
+    const info = await lstat(file)
+    if (!info.isFile() || info.size > 4096 || (process.platform !== 'win32' && (info.mode & 0o077)))
+      throw new Error('注册中心会话无效')
+    const { origin, token } = JSON.parse(await readFile(file, 'utf8'))
+    const url = new URL(origin)
+    if (url.origin !== origin || !(url.protocol === 'https:' || (url.protocol === 'http:' && url.hostname === '127.0.0.1'))
+      || typeof token !== 'string' || !hashPattern.test(token)) {
+      throw new Error('注册中心会话无效')
+    }
+    return { origin: url.origin, token }
+  }
+  catch {
+    throw new Error('注册中心会话无效，请检查服务地址、凭证和文件权限')
+  }
+}
+
+async function limited(response: Response, limit: number) {
+  if (!response.body || Number(response.headers.get('content-length')) > limit)
+    throw new Error('注册中心内容为空或超过限制')
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for await (const chunk of response.body) {
+    size += chunk.length
+    if (size > limit)
+      throw new Error('注册中心响应超过限制')
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
+
+async function client() {
+  const { origin, token } = await session()
+  // A share link can identify a version, but can never choose where credentials go.
+  async function send(path: string, method = 'GET', digest?: string, body?: Buffer<ArrayBuffer>) {
+    const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
+    if (digest)
+      headers['X-Runwove-Digest'] = digest
+    if (body)
+      headers['Content-Type'] = 'application/zip'
+    const response = await fetch(`${origin}/v1/${path}`, {
+      method,
+      headers,
+      body,
+      redirect: 'error',
+      signal: AbortSignal.timeout(30000),
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new Error(`注册中心拒绝请求（HTTP ${response.status}），请检查会话、版本和授权`)
+    }
+    return response
+  }
+  async function json(path: string, body?: Buffer<ArrayBuffer>, digest?: string) {
+    const response = await send(path, body ? 'POST' : 'GET', digest, body)
+    const data = await limited(response, maxZip)
+    try {
+      return JSON.parse(data.toString('utf8'))
+    }
+    catch {
+      throw new Error('注册中心响应格式无效')
+    }
+  }
+  // Do not let a preview for one session authorize a write under another account.
+  function confirm(plan: object, allow?: string) {
+    const planId = createHmac('sha256', token).update(JSON.stringify(plan)).digest('hex')
+    if (allow !== undefined && allow !== planId)
+      throw new Error('确认计划不一致，请重新预览并核对目标、版本和权限')
+    return planId
+  }
+  return { origin, send, json, confirm }
+}
+
+interface Release {
+  id: string
+  author: string
+  name: string
+  version: string
+  digest: string
+  archiveHash: string
+  size: number
+  manifest: HostManifest
+  files: string[]
+  state: string
+}
+
+function verifyRelease(release: Release, id?: string) {
+  const { manifest, digest, archiveHash, size } = release
+  if (!idPattern.test(release.id) || (id && id !== release.id)
+    || !hashPattern.test(digest) || !hashPattern.test(archiveHash)
+    || !Number.isSafeInteger(size) || size < 1 || size > maxZip
+    || !manifest?.author || manifest.author !== release.author
+    || !manifest.version || manifest.version !== release.version || manifest.name !== release.name) {
+    throw new Error('注册中心返回的版本标识或清单无效')
+  }
+}
+
+async function temporary<T>(use: (path: string) => Promise<T>) {
+  const root = await mkdtemp(join(tmpdir(), 'runwove-registry-'))
+  try {
+    return await use(join(root, 'workflow.zip'))
+  }
+  finally {
+    await rm(root, { recursive: true, force: true })
+  }
+}
+
+export async function publish(source: string, allow?: string) {
+  const api = await client()
+  const report = await checkPackage(source)
+  if (!report.ready)
+    throw new Error('请先运行 pack --check 并处理阻塞项')
+  if (report.files.length > 128 || report.bytes > 4 * 1024 * 1024)
+    throw new Error('工作流超过注册中心限制')
+  const { manifest } = await loadWorkflow(source)
+  const { name, version, title, description, author, license, permissions } = manifest
+  if (!author?.trim() || !version || !license?.trim() || !title?.trim() || !description?.trim())
+    throw new Error('提交审核前请填写 author、version、license、title 和 description')
+  const plan = {
+    operation: 'publish',
+    origin: api.origin,
+    name,
+    version,
+    title,
+    description,
+    author,
+    license,
+    permissions,
+    files: report.files,
+    bytes: report.bytes,
+    digest: report.digest,
+  }
+  const planId = api.confirm(plan, allow)
+  if (!allow)
+    return { ...plan, planId }
+
+  return temporary(async (path) => {
+    await packWorkflow(source, path, plan.digest)
+    const body = await readFile(path)
+    if (body.length > maxZip)
+      throw new Error('发布 ZIP 超过 2 MiB')
+    const release: Release = await api.json('submissions', body, plan.digest)
+    verifyRelease(release)
+    if (release.digest !== plan.digest || release.author !== author || release.name !== name || release.version !== version)
+      throw new Error('提交回执与已确认的版本不一致，请核对注册中心记录')
+    return {
+      id: release.id,
+      state: release.state,
+      digest: release.digest,
+      link: `${api.origin}/v1/releases/${release.id}`,
+    }
+  })
+}
+
+export async function subscriptions(offset = '0') {
+  if (!/^\d{1,12}$/.test(offset))
+    throw new Error('订阅分页偏移无效')
+  const api = await client()
+  const { items, nextOffset } = await api.json(`subscriptions?offset=${offset}`)
+  if (!Array.isArray(items) || items.some(item => !idPattern.test(item.id) || !hashPattern.test(item.digest)))
+    throw new Error('订阅列表无效')
+  return { origin: api.origin, items, nextOffset }
+}
+
+export async function accessRelease(operation: 'subscribe' | 'install', source: string, allow?: string) {
+  const api = await client()
+  const prefix = `${api.origin}/v1/releases/`
+  const id = source.startsWith('cloud:')
+    ? source.slice(6)
+    : source.slice(prefix.length)
+  if ((!source.startsWith('cloud:') && !source.startsWith(prefix)) || !idPattern.test(id))
+    throw new Error('请使用当前注册中心的版本链接或 cloud:版本ID')
+  const release: Release = await api.json(`releases/${id}`)
+  verifyRelease(release, id)
+  if (release.state !== 'published')
+    throw new Error('此版本尚未发布或已经下架')
+  const { author, name, version, digest, archiveHash, size } = release
+  const target = {
+    operation,
+    origin: api.origin,
+    id,
+    author,
+    name,
+    version,
+    digest,
+    archiveHash,
+    size,
+  }
+  if (operation === 'subscribe') {
+    const plan = { ...target, manifest: release.manifest, files: release.files }
+    const planId = api.confirm(plan, allow)
+    if (!allow)
+      return { ...plan, planId }
+    const response = await api.send(`subscriptions/${id}`, 'PUT', digest)
+    if (response.status !== 204)
+      throw new Error('未收到有效的订阅回执，请检查订阅列表')
+    return { ...target, subscribed: true }
+  }
+
+  return temporary(async (path) => {
+    const bytes = await limited(await api.send(`releases/${id}/archive`), size)
+    if (bytes.length !== size || hash(bytes) !== archiveHash)
+      throw new Error('下载包与已发布文件不一致')
+    await writeFile(path, bytes, { mode: 0o600, flag: 'wx' })
+    const local = await prepareWorkflow(path)
+    if (local.author !== author || local.workflow.digest !== digest || local.workflow.name !== name || local.workflow.version !== version)
+      throw new Error('包内作者、版本或摘要与订阅不一致')
+    // The temporary filename changes on each preview. Keep the local install guard as a second check.
+    const { planId: localId, diagnostics, installed, ...details } = local
+    const plan = {
+      ...details,
+      ...target,
+      source: `${prefix}${id}`,
+      network: true,
+    }
+    const planId = api.confirm(plan, allow)
+    if (!allow) {
+      return {
+        ...plan,
+        planId,
+        diagnostics,
+        installed,
+      }
+    }
+    return installWorkflow(path, localId)
+  })
+}

@@ -217,6 +217,21 @@ pnpm dev validate local:video-production@1.2.0
 
 卸载前执行 `pnpm dev uninstall local:video-production@1.2.0 --json` 预览已登记的关联项目。清单不包含未登记的项目。确认后追加 `--allow <planId>`，仅将该版本移到本机 `uninstalled/`，保留项目和产物，仍占用缓存空间。可用 `pnpm dev install <restoreFrom>` 预览回执中的目录，确认后附加 `--allow <planId>` 离线恢复原包。
 
+### 注册中心联调
+
+以下命令面向当前源码和已配置的测试注册中心。公开服务尚未上线。使用可信开发环境提供的 `RUNWOVE_REGISTRY_SESSION`，其值为本机私有会话文件的绝对路径。文件包含服务来源 `origin` 与临时凭证 `token`，在 Unix 上权限应为 0600。请勿将会话放入工作流、项目、仓库或对话。仅允许 HTTPS 或本机 `http://127.0.0.1`，CLI 不跟随重定向。
+
+| 命令 | 确认前的行为 |
+| --- | --- |
+| `pnpm dev publish <源目录> --json` | 在本机检查分享范围，显示服务、作者、名称、版本、许可、权限、文件和摘要。清单须有 author、version、title、description 和 license |
+| `pnpm dev subscribe <版本链接> --json` | 读取已配置服务的固定版本详情。核对作者和权限后再订阅 |
+| `pnpm dev subscriptions [分页偏移] --json` | 只读。按返回的 nextOffset 继续查找可下载的订阅 |
+| `pnpm dev install cloud:<版本ID> --json` | 下载订阅包，核对 ZIP 和内容摘要，预览本地安装与权限变化 |
+
+写入时在原命令附加 `--allow <本次planId>`。工作台分别展示并确认提交、订阅和安装计划。切换注册中心或会话后重新预览。提交回执为 `pending` 时链接只供作者和审核者核对，通过后其他内测账号才能订阅。测试注册中心限制为 128 个文件、展开 4 MiB、ZIP 2 MiB。
+
+安装后用回执中的本机名称、版本与摘要启动。升级需明确订阅和安装新版本。不同作者的同名同版本包若内容不同，Local 会拒绝覆盖。下架后禁止再次下载，已安装的本地包和用户项目保留。
+
 ## 在工作台中继续项目
 
 **开始新项目**时，可以直接对工作台说「用已安装的『主题短文』写一篇雨后花园的随笔，先给我看提纲」。源码版支持按标题查找。npm 首发版 `0.0.1` 只列出包名、版本和摘要，尚无 `inspect` 和 `run --digest`。这些命令由工作台调用，用户无需复制 ID。

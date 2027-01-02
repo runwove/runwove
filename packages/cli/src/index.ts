@@ -15,6 +15,10 @@ const help = `Runwove · 本地工作流
   runwove mcp [--project 目录]          启动本地 MCP 服务，可用 --source 指定待导入包
   runwove install builtin:video-production  预览 CLI 内置视频工作流
   runwove install <目录或 ZIP>          预览安装，确认后附加 --allow 计划ID
+  runwove publish <源目录>             预览提交到注册中心的工作流，确认后附加 --allow 计划ID
+  runwove subscribe <版本链接>         预览固定版本订阅，确认后附加 --allow 计划ID
+  runwove subscriptions [分页偏移]     列出当前账号已订阅的可下载版本
+  runwove install cloud:<版本ID>       下载并预览已订阅版本，确认后附加 --allow 计划ID
   runwove prepare <名称@版本>           预览依赖环境，确认后附加 --allow 计划ID
   runwove uninstall <名称@版本>         预览卸载，确认后附加 --allow 计划ID
   runwove provider add minimax          临时打开本机连接页，仅在浏览器中填写密钥
@@ -370,6 +374,18 @@ async function main() {
     throw new Error('--source 仅用于 setup 或 mcp，--port 仅用于 Web')
   const local = await import('@runwove/runtime-local')
   const print = (result: unknown) => console.log(JSON.stringify(result, null, values.json ? 0 : 2))
+  if (command === 'publish' || command === 'subscribe' || command === 'subscriptions' || (command === 'install' && source.startsWith('cloud:'))) {
+    if (positionals.length > 2 || (command !== 'subscriptions' && positionals.length !== 2)
+      || Object.keys(values).some(key => key !== 'json' && !(command !== 'subscriptions' && key === 'allow'))) {
+      throw new Error('注册中心命令参数无效，请使用 runwove --help 查看用法')
+    }
+    const registry = await import('./registry')
+    if (command === 'subscriptions')
+      return print(await registry.subscriptions(positionals[1]))
+    if (command === 'publish')
+      return print(await registry.publish(source, values.allow))
+    return print(await registry.accessRelease(command, source, values.allow))
+  }
   const project = values.project ?? '.'
   const options = {
     inputs: fields(values.input),
