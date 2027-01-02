@@ -12,6 +12,8 @@ pnpm dlx runwove
 
 可以让工作台从内置视频示例开始。用 `runwove install builtin:video-production --json` 预览，确认后在同一命令附加 `--allow <planId>`。
 
+安装后，工作台可用 `runwove list 视频制作 --json` 按标题、包名或名称加版本精确查找。多个结果时先选择，再用 `runwove inspect local:video-production@1.2.0 --json` 核对清单、阶段与摘要。版本以查询结果为准。启动新运行时给 `run` 附加 `--digest <完整摘要>` 可防止误用替换后的包。已有项目用 `project list` 和 `status --verify` 继续。
+
 无参数启动默认打开「服务连接」。在「工作流」可导入示例和本地 ZIP。工作台通过 `status --json` 查询进度，需要表单或媒体预览时调用 `view <ID> --project <目录> --json`，提交或取消后回到同一会话。普通操作无需打开网页。
 
 新增 MiniMax 连接时工作台可调用 `provider add minimax --json`。密钥仅在平台的本机页面填写。命令返回连接标识，工作台按需调用 `provider bind` 和 `provider sample`，分别打开项目授权和单次试音确认页。试音按行从已审快照取原文，命令行无需传递文稿。结果不明且存在未决回执时，工作台可用 `provider reconcile` 打开核对页。解除等待不会重发试音。

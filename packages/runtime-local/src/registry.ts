@@ -9,7 +9,7 @@ import process from 'node:process'
 import semver from 'semver'
 import { extractZip, snapshot } from './archive'
 import { diagnose, resolveValues } from './doctor'
-import { fileInfo, loadWorkflow, localFile, relativePath } from './workflow'
+import { fileInfo, loadWorkflow, localFile, readManifest, relativePath } from './workflow'
 
 export function localHome() {
   return resolve(process.env.RUNWOVE_HOME || join(homedir(), '.runwove'))
@@ -52,6 +52,37 @@ export async function listWorkflows(): Promise<Installation[]> {
   return result
 }
 
+function matchesRef(pin: Installation, query: string) {
+  return query === pin.name || query === `${pin.name}@${pin.version}`
+}
+
+function installedVersion(manifest: HostManifest, digest: string) {
+  return manifest.version ?? `0.0.0-local.h${digest.slice(0, 12)}`
+}
+
+function matchesManifest(pin: Installation, manifest: HostManifest) {
+  return pin.name === manifest.name && (pin.version === installedVersion(manifest, pin.digest)
+    || pin.version === `0.0.0-dev.h${pin.digest}`)
+}
+
+// Discovery reads only the manifest. Never use a display label to resolve a run.
+export async function searchWorkflows(query?: string) {
+  const matches: (Installation & { title?: string, author?: string, unreadable?: boolean })[] = []
+  for (const pin of await listWorkflows()) {
+    const byRef = query === undefined || matchesRef(pin, query)
+    const root = join(location(pin.name, pin.version), pin.digest)
+    const manifest = await readManifest(root).catch(() => undefined)
+    if (!manifest || !matchesManifest(pin, manifest)) {
+      if (byRef)
+        matches.push({ ...pin, unreadable: true })
+      continue
+    }
+    if (byRef || query === manifest.title)
+      matches.push({ ...pin, title: manifest.title, author: manifest.author })
+  }
+  return matches
+}
+
 export async function openInstalled(pin: Installation) {
   if (!/^[a-f0-9]{64}$/.test(pin.digest))
     throw new Error('包摘要无效')
@@ -59,7 +90,7 @@ export async function openInstalled(pin: Installation) {
   if (!(await fileInfo(root))?.isDirectory())
     throw new Error(`请用 install 恢复原包 ${pin.name}@${pin.version}（摘要 ${pin.digest}）`)
   const workflow = await loadWorkflow(root)
-  if ((await snapshot(workflow)).digest !== pin.digest)
+  if (!matchesManifest(pin, workflow.manifest) || (await snapshot(workflow)).digest !== pin.digest)
     throw new Error('本地包已改变，请恢复原版本')
   return {
     ...workflow,
@@ -67,13 +98,28 @@ export async function openInstalled(pin: Installation) {
   }
 }
 
-export async function findInstalled(id: string) {
-  const matches = (await listWorkflows()).filter(p => p.name === id || `${p.name}@${p.version}` === id)
+export async function findInstalled(id: string, digest?: string) {
+  const matches = (await listWorkflows()).filter(p => matchesRef(p, id))
   if (!matches.length)
     throw new Error(`未安装 ${id}`)
   if (matches.length !== 1)
     throw new Error(`请指定版本 ${matches.map(m => `${m.name}@${m.version}`).join(', ')}`)
-  return matches[0]!
+  const pin = matches[0]!
+  if (digest !== undefined && pin.digest !== digest)
+    throw new Error('工作流内容已改变，请重新核对')
+  return pin
+}
+
+export async function inspectInstalled(ref: string) {
+  const workflow = await findInstalled(ref)
+  const { manifest, stages } = await openInstalled(workflow)
+  return {
+    workflow,
+    manifest,
+    stages: [
+      ...stages.keys(),
+    ],
+  }
 }
 
 function permissions(manifest: HostManifest) {
@@ -157,7 +203,7 @@ async function withStaged<T>(source: string, visit: (staged: Staged) => Promise<
     const summary = await snapshot(workflow, bundle)
     const stagedWorkflow = await loadWorkflow(bundle)
     const { manifest } = stagedWorkflow
-    const version = manifest.version ?? `0.0.0-local.h${summary.digest.slice(0, 12)}`
+    const version = installedVersion(manifest, summary.digest)
     const pin = { name: manifest.name, version, digest: summary.digest }
     return await visit({
       pin,
@@ -182,6 +228,7 @@ async function planInstall(source: string, { pin, summary, workflow }: Staged) {
     workflow: pin,
     files: summary.files,
     bytes: summary.bytes,
+    title: manifest.title,
     author: manifest.author,
     license: manifest.license,
     permissions: changes,

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
-import { artifactImpact, createLocalRun, diagnose, findInstalled, installWorkflow, listArtifacts, listRuns, listWorkflows, openInstalled, prepareEnvironment, prepareWorkflow, projectScope, readSkill, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
+import { artifactImpact, createLocalRun, diagnose, findInstalled, inspectInstalled, installWorkflow, listArtifacts, listRuns, openInstalled, prepareEnvironment, prepareWorkflow, projectScope, readSkill, searchWorkflows, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
 import { z } from 'zod'
 
 const id = z.string().regex(/^[a-z][\w-]{0,79}$/i)
@@ -90,14 +90,13 @@ export async function createLocalServer(options: LocalOptions = {}) {
     })
   }
 
-  tool('workflow_search', '精确查找项目名、项目 ID 或已安装的工作流名称与版本。省略 query 列出当前范围。', {
-    query: z.string().min(1).max(256).optional(),
+  tool('workflow_search', '精确查找项目名、项目 ID 或已安装工作流的标题、名称、名称@版本。作者为本地声明。同名时请用户选择，再用 workflow_get 核对。', {
+    query: z.string().min(1).max(4096).optional(),
   }, 'read', async ({ query }) => {
-    const [projects, installed] = await Promise.all([
+    const [projects, workflows] = await Promise.all([
       scope.search(query),
-      listWorkflows(),
+      searchWorkflows(query),
     ])
-    const workflows = installed.filter(w => !query || query === w.name || query === `${w.name}@${w.version}`)
     return {
       projects,
       workflows,
@@ -106,17 +105,7 @@ export async function createLocalServer(options: LocalOptions = {}) {
     }
   })
 
-  tool('workflow_get', '读取已安装工作流的清单、阶段和内容摘要。', { ref }, 'read', async ({ ref }) => {
-    const workflow = await findInstalled(ref)
-    const { manifest, stages } = await openInstalled(workflow)
-    return {
-      workflow,
-      manifest,
-      stages: [
-        ...stages.keys(),
-      ],
-    }
-  })
+  tool('workflow_get', '读取已安装工作流的清单、阶段和内容摘要。', { ref }, 'read', ({ ref }) => inspectInstalled(ref))
 
   tool('workflow_prepare', '预检已安装版本的输入、权限和工具缺项。省略 ref 时预览启动参数 --source 指定的导入计划。', {
     ref: ref.optional(),
@@ -154,9 +143,7 @@ export async function createLocalServer(options: LocalOptions = {}) {
   }, 'write', async ({ ref, digest, title, projectId, ...options }) => {
     if (!!title === !!projectId)
       throw new Error('请指定 title 或 projectId 其中之一')
-    const pin = await findInstalled(ref)
-    if (pin.digest !== digest)
-      throw new Error('工作流内容已改变，请重新核对')
+    const pin = await findInstalled(ref, digest)
     if (projectId) {
       const root = await scope.resolve(projectId)
       return {

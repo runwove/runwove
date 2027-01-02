@@ -37,6 +37,15 @@ it('reports the installed CLI version without opening the workbench', () => {
   expect(JSON.parse(result.stdout)).toEqual({ version })
 })
 
+it('only inspects installed packages and never ignores a misplaced digest', () => {
+  const invalid = cli('inspect', 'examples/video-production')
+  expect(invalid.status).toBe(1)
+  expect(invalid.stderr).toContain('inspect local:')
+  const misplaced = cli('run', 'examples/video-production', '--digest', '0'.repeat(64), '--allow', 'test')
+  expect(misplaced.status).toBe(1)
+  expect(misplaced.stderr).toContain('--digest')
+})
+
 it('refuses credential arguments before starting a local provider page', () => {
   const result = cli('provider', 'add', 'minimax', '--config', 'key=test-placeholder')
   expect(result.status).toBe(1)

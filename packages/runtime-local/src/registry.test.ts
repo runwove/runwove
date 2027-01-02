@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { createWriteStream } from 'node:fs'
-import { chmod, cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -8,7 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ZipFile } from 'yazl'
 import { packWorkflow } from './archive'
 import { createProject } from './project'
-import { findInstalled, installWorkflow, listWorkflows, openInstalled, prepareWorkflow } from './registry'
+import { findInstalled, inspectInstalled, installWorkflow, listWorkflows, openInstalled, prepareWorkflow, searchWorkflows, uninstallWorkflow } from './registry'
 
 let dir: string
 const example = 'examples/video-production'
@@ -58,6 +58,58 @@ it('installs identical snapshots from directory and ZIP under concurrent writers
   await writeFile(file, `${await readFile(file, 'utf8')}changed`)
   await expect(openInstalled(pin)).rejects.toThrow(/已改变/)
   expect(await readdir(join(dir, 'staging'))).toEqual([])
+})
+
+it('keeps every exact title match distinct and verifies only the selected package', async () => {
+  const source = join(dir, 'sample')
+  await cp(example, source, { recursive: true })
+  const path = join(source, 'runwove.yaml')
+  const manifest = await readFile(path, 'utf8')
+  async function add(name: string, author: string) {
+    await writeFile(path, `${manifest.replace('name: video-production', `name: ${name}`)}\nauthor: ${author}\n`)
+    const plan = await prepareWorkflow(source)
+    expect(plan.title).toBe('视频制作')
+    await installWorkflow(source, plan.planId)
+    return { ...plan.workflow, title: plan.title, author }
+  }
+  const first = await add('clips', '甲')
+  const second = await add('shorts', '乙')
+  expect(await searchWorkflows('视频制作')).toEqual([first, second])
+  expect(await searchWorkflows('视频')).toEqual([])
+  expect(await searchWorkflows('shorts')).toEqual([second])
+  expect(await searchWorkflows('clips@1.2.0')).toEqual([first])
+  await expect(inspectInstalled('视频制作')).rejects.toThrow(/未安装/)
+  const { root } = await openInstalled(first)
+  await rm(join(root, 'WORKFLOW.md'))
+  expect(await searchWorkflows('视频制作')).toEqual([first, second])
+  await expect(inspectInstalled('clips')).rejects.toThrow()
+  await rm(join(root, 'runwove.yaml'))
+  expect(await searchWorkflows('视频制作')).toEqual([second])
+  expect(await searchWorkflows('clips')).toMatchObject([
+    { unreadable: true },
+  ])
+  expect((await inspectInstalled('shorts')).manifest.author).toBe('乙')
+})
+
+it('does not present a moved installation under the wrong version', async () => {
+  const plan = await prepareWorkflow(example)
+  await installWorkflow(example, plan.planId)
+  await rename(plan.destination, join(plan.destination, '..', '1.3.0'))
+  expect(await searchWorkflows('视频制作')).toEqual([])
+  await expect(inspectInstalled('video-production@1.3.0')).rejects.toThrow(/已改变/)
+})
+
+it('refuses a replacement with the same name and version after inspection', async () => {
+  const source = join(dir, 'source')
+  await cp(example, source, { recursive: true })
+  await installWorkflow(source, (await prepareWorkflow(source)).planId)
+  const ref = 'video-production@1.2.0'
+  const { workflow } = await inspectInstalled(ref)
+  await uninstallWorkflow(ref, (await uninstallWorkflow(ref)).planId)
+  await writeFile(join(source, 'README.md'), 'changed')
+  await installWorkflow(source, (await prepareWorkflow(source)).planId)
+  await expect(findInstalled(ref, workflow.digest)).rejects.toThrow(/已改变/)
+  expect((await inspectInstalled(ref)).workflow.digest).not.toBe(workflow.digest)
 })
 
 it.each([

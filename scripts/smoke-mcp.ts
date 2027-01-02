@@ -21,6 +21,7 @@ function cli(...args: string[]) {
     ...args,
     '--json',
   ], {
+    stdio: 'pipe',
     env: { ...process.env, RUNWOVE_HOME: home },
     encoding: 'utf8',
   }))
@@ -41,7 +42,13 @@ async function start() {
     await writeFile(entry, original)
     const { digest } = await call('workflow_install', { planId })
     const workflow = { ref, digest }
+    const matches = (await call('workflow_search', { query: '视频制作' })).workflows
+    assert.deepEqual(matches, cli('list', '视频制作'))
+    assert.equal(matches[0].digest, digest)
+    assert.deepEqual(cli('list', '视频'), [])
     const description = await call('workflow_get', { ref })
+    assert.deepEqual(description, cli('inspect', `local:${ref}`))
+    assert.throws(() => cli('run', `local:${ref}`, '--digest', '0'.repeat(64), '--project', project), /工作流内容已改变/)
     assert.deepEqual(description.stages, [
       'script',
       'storyboard',

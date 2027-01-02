@@ -10,6 +10,8 @@ const report = await diagnose(workflow)
 console.log(report.ready, report.findings)
 ```
 
+工作台使用 `searchWorkflows(query)` 按清单标题、包名或名称加版本精确匹配本机安装。仅需固定标识和摘要时用 `listWorkflows()`，不解析清单。选定后用 `inspectInstalled('my-article@0.1.0')` 校验包并读取清单和阶段。用 `findInstalled(ref, digest)` 核对之前看到的摘要，再将固定标识交给 `startRun`。同名候选不能自动取第一项。
+
 预览导入使用 `prepareWorkflow`。向用户展示具体计划并获得确认后，将对应的 `planId` 交给 `installWorkflow`。安装工作流不会自动执行第三方代码。
 
 打包前用 `checkPackage(source)` 核对文件清单、大小、内容摘要与问题位置。确认内容后调用 `packWorkflow(source, output, report.digest)`。不传摘要时也会检查待写入的文件。作者仍需人工排除私密资料。

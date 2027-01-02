@@ -213,6 +213,14 @@ pnpm dev validate local:video-production@1.2.0
 
 ## 在工作台中继续项目
 
+**开始新项目**时，可以直接对工作台说「用已安装的『主题短文』写一篇雨后花园的随笔，先给我看提纲」。源码版支持按标题查找。npm 首发版 `0.0.1` 只列出包名、版本和摘要，尚无 `inspect` 和 `run --digest`。这些命令由工作台调用，用户无需复制 ID。
+
+1. 用 `pnpm dev list 主题短文 --json` 精确匹配标题、名称或 `名称@版本`。省略查找词可列出所有本机安装。同名时核对名称、版本、作者声明和摘要，等待用户选择。作者和标题由包内清单提供，不能证明来源。出现 `unreadable` 表示本机清单无法读取或与安装位置不符。
+2. 用 `pnpm dev inspect local:my-article@0.1.0 --json` 校验选定包，读取 `manifest.inputs`、`manifest.config`、权限、阶段和交付要求。具体名称、版本取自上一步。检查时不读项目配置，也不执行工作流。按当前阶段收集必填的普通输入，私密字段留在本机服务页面。
+3. 核对 `workflow.digest` 与用户所选包一致后，新建项目并调用 `pnpm dev run local:my-article@0.1.0 --project ./demo --input topic=雨后的花园 --digest "$DIGEST" --json`，其中 `DIGEST` 为核对过的完整摘要。若包被替换，重新查看并确认。
+
+**恢复已有项目**时，用 `project list` 找回项目并执行 `status --verify`，沿用项目固定的工作流。下方视频示例的前两条命令仅用于首次启动。
+
 ```sh
 pnpm dev project create ./demo
 pnpm dev run local:video-production --project ./demo --input topic="Flash Share" --config voiceMode=none --json

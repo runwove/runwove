@@ -21,7 +21,8 @@ const help = `Runwove · 本地工作流
   runwove provider sample <能力> <产物ID> 预览单次试音，另需 --from 文稿ID --line 行号 [--start 起点 --length 长度]
   runwove provider reconcile           核对未决试音，不重发，需 --project --revision --request
   runwove provider list                查看本机服务连接和凭据可用状态
-  runwove list                          列出已安装工作流
+  runwove list [标题或名称@版本]        列出本机工作流，可按标题、名称或名称@版本精确查找
+  runwove inspect <local:名称@版本>     校验已安装包并查看清单、阶段和摘要
   runwove pack <目录> --check          检查待打包文件，显示清单与摘要
   runwove pack <目录> --output <文件>   打包工作流 ZIP，可加 --allow <摘要> 锁定已检查内容
   runwove validate [目录或 runwove.yaml]  校验 Host 清单与文件引用
@@ -34,7 +35,7 @@ const help = `Runwove · 本地工作流
   runwove artifact list [--run ID]      列出运行中的产物修订
   runwove artifact show <ID> --at N     读快照，可加 --run ID 或 --output 文件名
   runwove artifact impact <ID>          预览改稿对已审产物的影响
-  runwove run <local:名称@版本>         在项目中新建运行
+  runwove run <local:名称@版本>         在项目中新建运行，可用 --digest 锁定已核对的摘要
   runwove status [目录] [--verify]      查看当前任务，可校验产物
   runwove skill <别名>                  读取当前工作流的技能
   runwove stage <阶段>                  切换工作阶段
@@ -140,6 +141,7 @@ async function main() {
       'revision': { type: 'string' },
       'verify': { type: 'boolean' },
       'allow': { type: 'string' },
+      'digest': { type: 'string' },
       'from': { type: 'string', multiple: true },
       'config': { type: 'string', multiple: true },
       'input': { type: 'string', multiple: true },
@@ -160,6 +162,8 @@ async function main() {
   }
   if (values.check && command !== 'pack')
     throw new Error('--check 仅用于 pack')
+  if (values.digest !== undefined && (command !== 'run' || !source.startsWith('local:') || !/^[a-f0-9]{64}$/.test(values.digest)))
+    throw new Error('请用 run local:名称@版本 --digest 指定已核对的 64 位十六进制摘要')
   if (command === 'pack') {
     // Hosts may append --project globally. Only the positional source supplies package files.
     const allowed = values.check
@@ -405,11 +409,16 @@ async function main() {
     return print(await local.prepareEnvironment(source.replace(/^local:/, ''), values.allow))
   if (command === 'uninstall' && positionals.length === 2)
     return print(await local.uninstallWorkflow(source.replace(/^local:/, ''), values.allow))
+  if (command === 'inspect') {
+    if (positionals.length !== 2 || !source.startsWith('local:') || Object.keys(values).some(k => !['json', 'project'].includes(k)))
+      throw new Error('用法 runwove inspect local:名称@版本 [--json]')
+    return print(await local.inspectInstalled(source.slice(6)))
+  }
   if (command === 'run' && positionals.length === 2) {
     if (!source.startsWith('local:') && !values.allow)
       throw new Error('请先使用 install 预览安装计划，确认后指定 --allow，或选择已安装的 local:名称@版本')
     const pin = source.startsWith('local:')
-      ? await local.findInstalled(source.slice(6))
+      ? await local.findInstalled(source.slice(6), values.digest)
       : await local.installWorkflow(source, values.allow!)
     return print(await local.startRun(project, pin, { ...options, stage: values.stage }))
   }
@@ -440,10 +449,17 @@ async function main() {
     return print(await local.updateRun(project, { revision, requestId: values.request, action }))
   }
   if (command === 'list') {
-    const items = await local.listWorkflows()
+    const items = await local.searchWorkflows(positionals[1])
     console.log(values.json
       ? JSON.stringify(items)
-      : items.map(p => `${p.name}@${p.version}  ${p.digest.slice(0, 12)}`).join('\n') || '未安装工作流')
+      : items.map((p) => {
+        const label = [p.title, p.author].filter(Boolean).map(s => JSON.stringify(s)).join(' · ')
+        return [
+          `${p.name}@${p.version}`,
+          p.digest.slice(0, 12),
+          p.unreadable ? '清单无法读取' : label,
+        ].filter(Boolean).join('  ')
+      }).join('\n') || '未找到已安装的工作流')
     return
   }
   if (command === 'install') {

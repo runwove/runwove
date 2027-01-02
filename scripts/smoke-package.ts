@@ -118,7 +118,10 @@ try {
     const pin = await exercise(new URL(JSON.parse(first.value).url))
     assert.deepEqual(preview.workflow, pin)
     const { stdout } = await execute(pnpm, [...dlx, 'list', '--json'], { cwd, env, timeout: 30000 })
-    assert.deepEqual(JSON.parse(stdout), [pin])
+    const expected = [
+      { ...pin, title: '视频制作' },
+    ]
+    assert.deepEqual(JSON.parse(stdout), expected)
     const client = new Client({ name: 'runwove-package', version: '1.0.0' })
     try {
       await client.connect(new StdioClientTransport({
@@ -131,7 +134,7 @@ try {
       assert.ok(!result.isError)
       const data = result.structuredContent
       assert.ok(data && typeof data === 'object' && 'workflows' in data)
-      assert.deepEqual(data.workflows, [pin])
+      assert.deepEqual(data.workflows, expected)
     }
     finally {
       await client.close()

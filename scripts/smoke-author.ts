@@ -13,7 +13,7 @@ const bin = resolve('packages/cli/bin/runwove.mjs')
 const source = join(dir, 'my-article')
 const env = {
   ...process.env,
-  RUNWOVE_HOME: join(dir, 'user'),
+  RUNWOVE_HOME: join(dir, 'author'),
 }
 function cli(...args: string[]) {
   return JSON.parse(execFileSync(process.execPath, [bin, ...args, '--json'], { env, encoding: 'utf8' }))
@@ -162,24 +162,37 @@ writeFileSync(${JSON.stringify(marker)}, process.env.SPEECH_KEY || '${secret}')`
   await assert.rejects(stat(marker), { code: 'ENOENT' })
 }
 
-try {
-  cli('init', source)
-  const report = cli('dev', source, '--once', '--input', 'topic=主题')
-  assert.equal(report.diagnostics.ready, true)
-  await debug()
-  assert.deepEqual(cli('list'), [])
-  assert.deepEqual(cli('project', 'list'), [])
+async function handoff() {
   const archive = join(dir, 'workflow.zip')
-  const packed = cli('pack', source, '--output', archive)
+  const { digest } = cli('pack', source, '--check')
+  const packed = cli('pack', source, '--output', archive, '--allow', digest)
   assert.deepEqual(packed.files, ['WORKFLOW.md', 'runwove.yaml'])
-  const plan = cli('install', archive)
+  const home = join(dir, '独立 用户')
+  await mkdir(home)
+  const options = {
+    cwd: home,
+    env: { HOME: home, USERPROFILE: home, PATH: process.env.PATH },
+  }
+  execFileSync(process.execPath, [bin, 'setup'], options)
+  const launcher = join(home, '.agents/skills/runwove/scripts/runwove.mjs')
+  function user(...args: string[]) {
+    return JSON.parse(execFileSync(process.execPath, [launcher, ...args, '--json'], { ...options, encoding: 'utf8' }))
+  }
+  assert.deepEqual(user('list'), [])
+  const plan = user('install', archive)
   assert.equal(plan.workflow.version, '0.1.0')
-  cli('install', archive, '--allow', plan.planId)
-  const project = join(dir, 'user-project')
-  cli('project', 'create', project)
-  let run = cli('run', 'local:my-article', '--project', project, '--input', 'topic=交付')
+  user('install', archive, '--allow', plan.planId)
+  await rm(archive)
+  const project = join(home, '用户 项目')
+  user('project', 'create', project)
+  const [match] = user('list', '主题短文')
+  const ref = `local:${match.name}@${match.version}`
+  const { workflow, manifest } = user('inspect', ref)
+  assert.equal(workflow.digest, packed.digest)
+  assert.equal(manifest.inputs.topic.required, true)
+  let run = user('run', ref, '--digest', workflow.digest, '--project', project, '--input', 'topic=交付')
   function act(...args: string[]) {
-    run = cli(...args, '--project', project, '--request', run.requestId, '--revision', String(run.revision))
+    run = user(...args, '--project', project, '--request', run.requestId, '--revision', String(run.revision))
   }
   for (const [stage, id] of [
     ['outline', 'outline'],
@@ -190,11 +203,35 @@ try {
     const path = `${id}.md`
     await writeFile(join(project, path), `# ${id}`)
     act('submit', id, path)
+    if (id === 'article') {
+      act('reject', '补充结尾')
+      const [found] = user('project', 'list', '用户 项目')
+      const saved = user('status', '--verify', '--project', found.root)
+      assert.equal(saved.runId, run.runId)
+      assert.equal(saved.feedback, '补充结尾')
+      run = saved
+      await writeFile(join(project, path), '# 第二稿')
+      act('submit', id, path, '--from', 'outline')
+    }
     act('approve')
   }
   act('finish')
   assert.equal(run.status, 'completed')
-  assert.equal(run.artifacts.length, 2)
+  assert.equal(run.artifacts.length, 3)
+  const approved = run.artifacts.at(-1)
+  const snapshot = user('artifact', 'show', 'article', '--at', String(approved.revision), '--project', project)
+  assert.equal(snapshot.content, await readFile(join(project, approved.path), 'utf8'))
+  assert.deepEqual(cli('list'), [])
+  assert.deepEqual(cli('project', 'list'), [])
+  assert.equal(cli('pack', source, '--check').digest, digest)
+}
+
+try {
+  cli('init', source)
+  const report = cli('dev', source, '--once', '--input', 'topic=主题')
+  assert.equal(report.diagnostics.ready, true)
+  await debug()
+  await handoff()
   await importExisting()
   console.log('Author smoke passed: import, init, live diagnostics, MCP, isolated install and delivery.')
 }

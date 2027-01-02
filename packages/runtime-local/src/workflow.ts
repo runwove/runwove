@@ -81,6 +81,11 @@ function splitStages(markdown: string) {
   return stages
 }
 
+export async function readManifest(root: string) {
+  const path = await localFile(root, 'runwove.yaml', maxManifestBytes)
+  return parseManifest(await readFile(path, 'utf8'))
+}
+
 export async function loadWorkflow(source: string): Promise<Workflow> {
   const input = resolve(source)
   const directory = (await stat(input)).isDirectory()
@@ -89,8 +94,7 @@ export async function loadWorkflow(source: string): Promise<Workflow> {
   const root = await realpath(directory
     ? input
     : dirname(input))
-  const path = await localFile(root, 'runwove.yaml', maxManifestBytes)
-  const manifest = parseManifest(await readFile(path, 'utf8'))
+  const manifest = await readManifest(root)
   const entry = await localFile(root, manifest.entry, 1024 * 1024)
   const stages = splitStages(await readFile(entry, 'utf8'))
   const packages = manifest.dependencies?.packages
