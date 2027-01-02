@@ -18,6 +18,8 @@ const help = `Runwove · 本地工作流
   runwove login <注册中心来源>         在浏览器核对本次登录
   runwove whoami | logout             查看或撤销当前工作台登录
   runwove publish <源目录>             预览提交到注册中心的工作流，确认后附加 --allow 计划ID
+  runwove submissions [分页偏移]       列出当前作者的提交及审核进度
+  runwove submission <版本链接>        查看本人固定版本的审核结果和反馈
   runwove subscribe <版本链接>         预览固定版本订阅，确认后附加 --allow 计划ID
   runwove updates [分页偏移]           查找订阅工作流的稳定版更新
   runwove compare cloud:<原版本ID> cloud:<目标版本ID>  查看权限、清单和文件变化
@@ -443,13 +445,15 @@ async function main() {
     throw new Error('--source 仅用于 setup 或 mcp，--port 仅用于 Web')
   const local = await import('@runwove/runtime-local')
   const print = (result: unknown) => console.log(JSON.stringify(result, null, values.json ? 0 : 2))
-  if (command === 'subscriptions' || command === 'updates' || command === 'compare') {
+  if (command === 'subscriptions' || command === 'updates' || command === 'compare' || command === 'submissions' || command === 'submission') {
     const invalid = command === 'compare'
       ? positionals.length !== 3
       : positionals.length > 2
-    if (invalid || Object.keys(values).some(key => key !== 'json'))
+    if (invalid || (command === 'submission' && positionals.length !== 2) || Object.keys(values).some(key => key !== 'json'))
       throw new Error('注册中心只读命令参数无效，请使用 runwove --help 查看用法')
     const registry = await import('./registry')
+    if (command === 'submission')
+      return print(await registry.submission(source))
     if (command === 'compare')
       return print(await registry.compare(source, positionals[2]!))
     return print(await registry[command](positionals[1]))

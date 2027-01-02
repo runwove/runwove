@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { initWorkflow, listWorkflows, loadWorkflow } from '@runwove/runtime-local'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { accessRelease, compare, publish, subscriptions, updates } from '../packages/cli/src/registry'
+import { accessRelease, compare, publish, submission, submissions, subscriptions, updates } from '../packages/cli/src/registry'
 
 const origin = 'https://registry.test'
 const id = randomUUID()
@@ -214,4 +214,93 @@ it('binds read-only update comparisons to the service and both selected versions
   await expect(updates()).rejects.toThrow('列表无效')
   for (const [, init] of send.mock.calls)
     expect(init).toMatchObject({ method: 'GET', redirect: 'error' })
+})
+
+it('reads author submissions without sending files or accepting other origins or substituted reviews', async () => {
+  const item = {
+    id,
+    author: 'alice',
+    name: 'article',
+    title: '主题短文',
+    version: '0.1.0',
+    digest: 'a'.repeat(64),
+    created: 1,
+    state: 'rejected',
+  }
+  const feedback = {
+    ...item,
+    reviewed: 2,
+    revoked: null,
+    reason: '请补充说明。',
+  }
+  const link = `${origin}/v1/releases/${id}`
+  const send = vi.fn().mockResolvedValueOnce(Response.json({
+    items: [
+      { ...item, reason: 'private', link: 'https://other.test' },
+    ],
+    nextOffset: null,
+  })).mockResolvedValueOnce(Response.json({
+    ...feedback,
+    reviewer: 'editor',
+    manifest: {},
+    token,
+  }))
+  vi.stubGlobal('fetch', send)
+  await expect(submissions('../reviews')).rejects.toThrow('分页')
+  await expect(submission(`https://other.test/workflows/${id}`)).rejects.toThrow('版本链接')
+  await expect(submission(`cloud:${id}/archive`)).rejects.toThrow('版本链接')
+  expect(send).not.toHaveBeenCalled()
+  expect(await submissions('20')).toEqual({
+    origin,
+    items: [
+      { ...item, link },
+    ],
+    nextOffset: null,
+  })
+  expect(await submission(link)).toEqual({ origin, ...feedback, link })
+  expect(send.mock.calls.map(([url]) => url)).toEqual([
+    `${origin}/v1/submissions?offset=20`,
+    `${origin}/v1/submissions/${id}`,
+  ])
+  for (const [, options] of send.mock.calls)
+    expect(options).toMatchObject({ method: 'GET', redirect: 'error', body: undefined })
+  for (const change of [
+    {
+      id: randomUUID(),
+    },
+    { state: 'approved' },
+    { state: 'published' },
+    { reviewed: null },
+    { revoked: 3 },
+    {
+      reason: 'x'.repeat(501),
+    },
+    {
+      reason: { text: 'invalid' },
+    },
+  ]) {
+    send.mockResolvedValueOnce(Response.json({
+      ...feedback,
+      ...change,
+    }))
+    await expect(submission(`cloud:${id}`)).rejects.toThrow('记录无效')
+  }
+  send.mockResolvedValueOnce(Response.json({
+    ...feedback,
+    state: 'revoked',
+    revoked: 3,
+    reason: null,
+  }))
+  expect(await submission(`${origin}/workflows/${id}`)).toMatchObject({ state: 'revoked', reason: null })
+})
+
+it('explains immutable publication conflicts without relaying server messages or retrying', async () => {
+  await appendFile(join(source, 'runwove.yaml'), 'author: alice\nlicense: MIT\n')
+  const send = vi.fn().mockResolvedValueOnce(Response.json({ error: 'immutable_version', message: token }, { status: 409 }))
+  vi.stubGlobal('fetch', send)
+  const plan = await publish(source)
+  if (!('planId' in plan))
+    throw new Error('missing plan')
+  await expect(publish(source, plan.planId)).rejects.toThrow(/submissions.*新版本号/)
+  expect(send).toHaveBeenCalledOnce()
 })

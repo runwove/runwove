@@ -14,6 +14,13 @@ const maxZip = 2 * 1024 * 1024
 const idPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const hashPattern = /^[a-f0-9]{64}$/
 
+const submissionStates = new Set([
+  'pending',
+  'published',
+  'rejected',
+  'revoked',
+])
+
 function hash(value: Uint8Array | string) {
   return createHash('sha256').update(value).digest('hex')
 }
@@ -54,6 +61,16 @@ async function limited(response: Response, limit: number) {
   return Buffer.concat(chunks)
 }
 
+async function readJson(response: Response, limit: number) {
+  const data = await limited(response, limit)
+  try {
+    return JSON.parse(data.toString('utf8'))
+  }
+  catch {
+    throw new Error('注册中心响应格式无效')
+  }
+}
+
 async function client() {
   const { origin, token } = await session()
   // A share link can identify a version, but can never choose where credentials go.
@@ -71,6 +88,12 @@ async function client() {
       signal: AbortSignal.timeout(30000),
     })
     if (!response.ok) {
+      if (response.status === 409 && method === 'POST' && path === 'submissions') {
+        const conflict = await readJson(response, 4096).catch(() => null)
+        if (conflict?.error === 'immutable_version')
+          throw new Error('此版本已有其他内容（HTTP 409），请用 submissions 核对原记录，修改后使用新版本号重新预览')
+        throw new Error('提交冲突（HTTP 409），请重新核对工作流与提交计划')
+      }
       await response.body?.cancel()
       if (response.status === 404 && method === 'GET' && path.startsWith('subscriptions/'))
         throw new Error('当前账号无可下载的原订阅（HTTP 404），请核对账号和版本是否仍在分发')
@@ -80,13 +103,7 @@ async function client() {
   }
   async function json(path: string, body?: Buffer<ArrayBuffer>, digest?: string) {
     const response = await send(path, body ? 'POST' : 'GET', digest, body)
-    const data = await limited(response, maxZip)
-    try {
-      return JSON.parse(data.toString('utf8'))
-    }
-    catch {
-      throw new Error('注册中心响应格式无效')
-    }
+    return readJson(response, maxZip)
   }
   // Do not let a preview for one session authorize a write under another account.
   function confirm(plan: object, allow?: string) {
@@ -174,7 +191,7 @@ export async function publish(source: string, allow?: string) {
       throw new Error('发布 ZIP 超过 2 MiB')
     const release: Release = await api.json('submissions', body, plan.digest)
     verifyRelease(release)
-    if (release.digest !== plan.digest || release.author !== author || release.name !== name || release.version !== version)
+    if (!submissionStates.has(release.state) || release.digest !== plan.digest || release.author !== author || release.name !== name || release.version !== version)
       throw new Error('提交回执与已确认的版本不一致，请核对注册中心记录')
     return {
       id: release.id,
@@ -204,21 +221,91 @@ function validUpdate(item: Candidate) {
     && validPin(item.from) && validPin(item.to) && item.from.id !== item.to.id
 }
 
-async function list(path: 'subscriptions' | 'updates', offset = '0') {
+interface SubmissionSummary extends Pin {
+  author: string
+  name: string
+  title: string
+  state: string
+  created: number
+}
+interface Submission extends SubmissionSummary {
+  reviewed: number | null
+  revoked: number | null
+  reason: string | null
+}
+
+function timestamp(value: number | null) {
+  return value !== null && Number.isSafeInteger(value) && value > 0
+}
+
+function submissionSummary(origin: string, item: SubmissionSummary) {
+  if (!validPin(item) || !submissionStates.has(item.state) || !timestamp(item.created)
+    || typeof item.author !== 'string' || !/^[a-z][a-z0-9-]{2,31}$/.test(item.author)
+    || typeof item.name !== 'string' || !item.name || typeof item.title !== 'string' || !item.title.trim()) {
+    throw new Error('注册中心返回的提交记录无效')
+  }
+  const { id, author, name, title, version, digest, state, created } = item
+  return {
+    id,
+    author,
+    name,
+    title,
+    version,
+    digest,
+    state,
+    created,
+    link: `${origin}/v1/releases/${id}`,
+  }
+}
+
+export async function submission(source: string) {
+  const api = await client()
+  const id = releaseId(api.origin, source)
+  const item: Submission = await api.json(`submissions/${id}`)
+  const summary = submissionSummary(api.origin, item)
+  const { state, reviewed, revoked, reason } = item
+  const hasFeedback = state === 'rejected' || state === 'revoked'
+  const validReason = reason === null || (hasFeedback && typeof reason === 'string'
+    && !!reason.trim() && reason.length <= 500 && !reason.includes('\0'))
+  if (summary.id !== id || !validReason
+    || (state === 'pending'
+      ? reviewed !== null
+      : !timestamp(reviewed))
+    || (state === 'revoked'
+      ? !timestamp(revoked)
+      : revoked !== null)) {
+    throw new Error('注册中心返回的审核记录无效')
+  }
+  return {
+    origin: api.origin,
+    ...summary,
+    reviewed,
+    revoked,
+    reason,
+  }
+}
+
+async function list(path: 'subscriptions' | 'updates' | 'submissions', offset = '0') {
   if (!/^\d{1,12}$/.test(offset))
-    throw new Error('订阅分页偏移无效')
+    throw new Error('注册中心分页偏移无效')
   const api = await client()
   const { items, nextOffset } = await api.json(`${path}?offset=${offset}`)
   if (!Array.isArray(items) || items.length > 20
     || (nextOffset !== null && (items.length !== 20 || nextOffset !== Number(offset) + items.length))
-    || (path === 'subscriptions'
-      ? !items.every(validPin)
-      : !items.every(validUpdate))) {
-    throw new Error('订阅或更新列表无效')
+    || (path === 'subscriptions' && !items.every(validPin))
+    || (path === 'updates' && !items.every(validUpdate))) {
+    throw new Error('注册中心列表无效')
   }
-  return { origin: api.origin, items, nextOffset }
+  return {
+    origin: api.origin,
+    items: path === 'submissions'
+      ? items.map(item => submissionSummary(api.origin, item))
+      : items,
+    nextOffset,
+  }
 }
 
+export const submissions = (offset?: string) => list('submissions', offset)
 export const subscriptions = (offset?: string) => list('subscriptions', offset)
 export const updates = (offset?: string) => list('updates', offset)
 
