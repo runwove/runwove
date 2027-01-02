@@ -10,6 +10,8 @@ Runwove 是一个开发中的 AI 工作流封装库和开放平台。开发者�
 
 需要 Node.js 24.11+（24.x）或 26+。已在 [npm](https://www.npmjs.com/package/runwove) 发布早期试用版，接口和数据格式可能调整。
 
+首次体验可以跟着[用 Runwove 写一篇短文，换个会话继续修改](docs/first-workflow.md)试用固定的 npm 内测版。可以自己生成示例或直接导入收到的 ZIP，无需注册中心账号。
+
 **在工作台使用**时，建议安装到稳定位置。第一步从 npm 安装 CLI，第二步为当前用户离线安装入口技能。安装后在工作台新开会话并启用 Runwove。
 
 ```sh
