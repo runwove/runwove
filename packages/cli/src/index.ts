@@ -21,6 +21,7 @@ const help = `Runwove · 本地工作流
   runwove submissions [分页偏移]       列出当前作者的提交及审核进度
   runwove submission <版本链接>        查看本人固定版本的审核结果和反馈
   runwove subscribe <版本链接>         预览固定版本订阅，确认后附加 --allow 计划ID
+  runwove unsubscribe <版本链接>       预览取消固定版本订阅，确认后附加 --allow 计划ID
   runwove updates [分页偏移]           查找订阅工作流的稳定版更新
   runwove compare cloud:<原版本ID> cloud:<目标版本ID>  查看权限、清单和文件变化
   runwove subscriptions [分页偏移]     列出当前账号已订阅的可下载版本
@@ -458,7 +459,7 @@ async function main() {
       return print(await registry.compare(source, positionals[2]!))
     return print(await registry[command](positionals[1]))
   }
-  if (command === 'publish' || command === 'subscribe' || (command === 'install' && source.startsWith('cloud:'))) {
+  if (command === 'publish' || command === 'subscribe' || command === 'unsubscribe' || (command === 'install' && source.startsWith('cloud:'))) {
     if (positionals.length !== 2 || Object.keys(values).some(key => key !== 'json' && key !== 'allow'))
       throw new Error('注册中心命令参数无效，请使用 runwove --help 查看用法')
     const registry = await import('./registry')

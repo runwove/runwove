@@ -304,3 +304,65 @@ it('explains immutable publication conflicts without relaying server messages or
   await expect(publish(source, plan.planId)).rejects.toThrow(/submissions.*新版本号/)
   expect(send).toHaveBeenCalledOnce()
 })
+
+it('ties cancellation to one login and subscription and rejects stale confirmations', async () => {
+  const release = {
+    id,
+    author: 'alice',
+    name: 'article',
+    version: '0.1.0',
+    state: 'published',
+    digest: 'a'.repeat(64),
+    archiveHash: 'b'.repeat(64),
+    size: 1024,
+    manifest: { author: 'alice', name: 'article', version: '0.1.0' },
+    subscribed: true,
+    subscriptionRevision: '1'.repeat(32),
+  }
+  const remove = (allow?: string) => accessRelease('unsubscribe', `cloud:${id}`, allow)
+  let deletions = 0
+  let status = 409
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'GET') {
+      expect(url).toBe(`${origin}/v1/releases/${id}`)
+      return Response.json(release)
+    }
+    expect(url).toBe(`${origin}/v1/subscriptions/${id}`)
+    expect(init.method).toBe('DELETE')
+    expect(init.body).toBeUndefined()
+    expect(new Headers(init.headers).get('X-Runwove-Subscription')).toBe(release.subscriptionRevision)
+    deletions++
+    return new Response(null, { status })
+  })
+  const plan = await remove()
+  if (!('planId' in plan))
+    throw new Error('missing cancellation preview')
+  expect(plan).toMatchObject({
+    operation: 'unsubscribe',
+    id,
+    origin,
+    impact: expect.stringContaining('本机'),
+  })
+  expect(plan).not.toHaveProperty('subscriptionRevision')
+  await writeFile(file, JSON.stringify({
+    origin,
+    token: randomBytes(32).toString('hex'),
+  }))
+  await expect(remove(plan.planId)).rejects.toThrow('重新预览')
+  await writeFile(file, JSON.stringify({ origin, token }))
+  release.subscriptionRevision = ''
+  await expect(remove(plan.planId)).rejects.toThrow('核对订阅')
+  release.subscriptionRevision = '2'.repeat(32)
+  await expect(remove(plan.planId)).rejects.toThrow('重新预览')
+  expect(deletions).toBe(0)
+  const current = await remove()
+  if (!('planId' in current))
+    throw new Error('missing cancellation preview')
+  await expect(remove(current.planId)).rejects.toThrow('订阅已变化')
+  expect(deletions).toBe(1)
+  status = 204
+  expect(await remove(current.planId)).toMatchObject({ subscribed: false, id, digest: release.digest })
+  release.subscribed = false
+  await expect(remove(current.planId)).rejects.toThrow('未订阅')
+  expect(deletions).toBe(2)
+})

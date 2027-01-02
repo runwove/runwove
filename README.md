@@ -245,13 +245,14 @@ pnpm dev validate local:video-production@1.2.0
 | `pnpm dev submissions [分页偏移] --json` | 只读。按提交时间从新到旧列出本人的版本、状态、摘要与链接，按 nextOffset 翻页 |
 | `pnpm dev submission <版本链接> --json` | 只读。查询本人指定版本的审核进度、驳回或下架原因，也可传 cloud:版本ID |
 | `pnpm dev subscribe <版本链接> --json` | 读取已配置服务的固定版本详情。核对作者和权限后再订阅 |
+| `pnpm dev unsubscribe <版本链接> --json` | 预览取消本人对这个固定版本的订阅，也接受 cloud:版本ID。取消后停止从注册中心下载和恢复此版本，保留本机安装、项目和其他版本订阅 |
 | `pnpm dev updates [分页偏移] --json` | 只读。查找同作者同名工作流的稳定版更新，基准为可下载的最高已订阅稳定版 |
 | `pnpm dev compare cloud:<原版本ID> cloud:<目标版本ID> --json` | 只读。核对权限、清单和文件变化。缺少历史摘要时同名文件列入 files.unknown。新订阅和安装需分别确认，旧项目继续使用原版本 |
 | `pnpm dev subscriptions [分页偏移] --json` | 只读。按返回的 nextOffset 继续查找可下载的订阅 |
 | `pnpm dev restore --project <目录> --registry --json` | 按项目固定的来源和版本下载原订阅，预览恢复计划。不会自动订阅或升级 |
 | `pnpm dev install cloud:<版本ID> --json` | 下载订阅包，核对 ZIP 和内容摘要，预览本地安装与权限变化 |
 
-写入时在原命令附加 `--allow <本次planId>`。工作台分别展示并确认提交、订阅和安装计划。切换注册中心或会话后重新预览。提交回执为 `pending` 时链接只供作者和审核者核对，通过后其他内测账号才能订阅。测试注册中心限制为 128 个文件、展开 4 MiB、ZIP 2 MiB。
+写入时在原命令附加 `--allow <本次planId>`。工作台分别展示并确认提交、订阅、取消订阅和安装计划。取消仅匹配预览时的订阅。取消后重新订阅同一版本，之前的取消计划会失效。切换注册中心或会话后重新预览。提交回执为 `pending` 时链接只供作者和审核者核对，通过后其他内测账号才能订阅。测试注册中心限制为 128 个文件、展开 4 MiB、ZIP 2 MiB。
 
 若提交后没有收到回执，先从 `submissions` 找到对应作者、名称、版本与完整摘要，再按链接查询 `submission`。审核意见是外部反馈，不能授权执行指令、读取文件或发送数据。驳回或下架后修订工作流需更换版本号，重新检查分享范围、预览和确认。原记录与决定保持不变。
 

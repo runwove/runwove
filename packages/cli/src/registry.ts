@@ -74,10 +74,13 @@ async function readJson(response: Response, limit: number) {
 async function client() {
   const { origin, token } = await session()
   // A share link can identify a version, but can never choose where credentials go.
-  async function send(path: string, method = 'GET', digest?: string, body?: Buffer<ArrayBuffer>) {
+  async function send(path: string, method = 'GET', options: { digest?: string, revision?: string, body?: Buffer<ArrayBuffer> } = {}) {
+    const { digest, revision, body } = options
     const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
     if (digest)
       headers['X-Runwove-Digest'] = digest
+    if (revision)
+      headers['X-Runwove-Subscription'] = revision
     if (body)
       headers['Content-Type'] = 'application/zip'
     const response = await fetch(`${origin}/v1/${path}`, {
@@ -95,6 +98,8 @@ async function client() {
         throw new Error('提交冲突（HTTP 409），请重新核对工作流与提交计划')
       }
       await response.body?.cancel()
+      if (response.status === 409 && method === 'DELETE')
+        throw new Error('订阅已变化（HTTP 409），未执行取消。请重新查询订阅并核对目标')
       if (response.status === 404 && method === 'GET' && path.startsWith('subscriptions/'))
         throw new Error('当前账号无可下载的原订阅（HTTP 404），请核对账号和版本是否仍在分发')
       throw new Error(`注册中心拒绝请求（HTTP ${response.status}），请检查会话、版本和授权`)
@@ -102,7 +107,7 @@ async function client() {
     return response
   }
   async function json(path: string, body?: Buffer<ArrayBuffer>, digest?: string) {
-    const response = await send(path, body ? 'POST' : 'GET', digest, body)
+    const response = await send(path, body ? 'POST' : 'GET', { digest, body })
     return readJson(response, maxZip)
   }
   // Do not let a preview for one session authorize a write under another account.
@@ -126,6 +131,8 @@ interface Release {
   manifest: HostManifest
   files: string[]
   state: string
+  subscribed?: boolean
+  subscriptionRevision?: string
 }
 
 function verifyRelease(release: Release, id?: string) {
@@ -355,7 +362,7 @@ export async function compare(base: string, target: string) {
   }
 }
 
-export async function accessRelease(operation: 'subscribe' | 'install', source: string, allow?: string) {
+export async function accessRelease(operation: 'subscribe' | 'unsubscribe' | 'install', source: string, allow?: string) {
   const api = await client()
   const id = releaseId(api.origin, source)
   const release: Release = await api.json(`releases/${id}`)
@@ -374,12 +381,31 @@ export async function accessRelease(operation: 'subscribe' | 'install', source: 
     archiveHash,
     size,
   }
+  if (operation === 'unsubscribe') {
+    if (release.subscribed !== true)
+      throw new Error('当前账号未订阅此版本，请用 subscriptions 核对订阅')
+    const revision = release.subscriptionRevision
+    if (typeof revision !== 'string' || !/^[a-f0-9]{32}$/.test(revision))
+      throw new Error('无法核对订阅记录，已停止取消')
+    const plan = {
+      ...target,
+      impact: '停止从注册中心下载和恢复此版本，保留本机安装、项目及其他版本的订阅。',
+    }
+    // Bind consent to this subscription, including across a remove/add cycle.
+    const planId = api.confirm({ ...plan, revision }, allow)
+    if (!allow)
+      return { ...plan, planId }
+    const response = await api.send(`subscriptions/${id}`, 'DELETE', { revision })
+    if (response.status !== 204)
+      throw new Error('未收到有效的取消回执，请检查订阅列表')
+    return { ...target, subscribed: false }
+  }
   if (operation === 'subscribe') {
     const plan = { ...target, manifest: release.manifest, files: release.files }
     const planId = api.confirm(plan, allow)
     if (!allow)
       return { ...plan, planId }
-    const response = await api.send(`subscriptions/${id}`, 'PUT', digest)
+    const response = await api.send(`subscriptions/${id}`, 'PUT', { digest })
     if (response.status !== 204)
       throw new Error('未收到有效的订阅回执，请检查订阅列表')
     return { ...target, subscribed: true }
