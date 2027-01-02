@@ -21,6 +21,7 @@ export { bindProvider, previewLocalSpeech, revokeProvider, sendLocalSpeech } fro
 export { comparePublication, inspectPublication } from './publication'
 export { findInstalled, inspectDraft, inspectInstalled, installDraft, installWorkflow, listWorkflows, localHome, openInstalled, prepareWorkflow, projectPackage, retainedPackage, searchWorkflows, uninstallWorkflow } from './registry'
 export type { Installation } from './registry'
+export { repairArtifact } from './repair'
 export { previewBundle, readSkill, startRun, status, updateRun } from './run'
 export type { Action, Request } from './run'
 export { previewSpeech, speechReceipt } from './speech'

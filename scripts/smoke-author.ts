@@ -176,7 +176,7 @@ async function handoff() {
   execFileSync(process.execPath, [bin, 'setup'], options)
   const launcher = join(home, '.agents/skills/runwove/scripts/runwove.mjs')
   function user(...args: string[]) {
-    return JSON.parse(execFileSync(process.execPath, [launcher, ...args, '--json'], { ...options, encoding: 'utf8' }))
+    return JSON.parse(execFileSync(process.execPath, [launcher, ...args, '--json'], { ...options, encoding: 'utf8', stdio: 'pipe' }))
   }
   assert.deepEqual(user('list'), [])
   const plan = user('install', archive)
@@ -221,6 +221,21 @@ async function handoff() {
     }
     act('approve')
   }
+  const article = run.artifacts.at(-1)
+  await rm(join(project, '.runwove/objects', article.digest))
+  assert.throws(() => act('finish'), /快照/)
+  const repair = [
+    'artifact',
+    'repair',
+    'article',
+    '--project',
+    project,
+    '--at',
+    String(article.revision),
+  ]
+  const preview = user(...repair)
+  assert.equal(preview.repair, 'snapshot')
+  user(...repair, '--allow', preview.planId)
   act('finish')
   assert.equal(run.status, 'completed')
   assert.equal(run.artifacts.length, 3)

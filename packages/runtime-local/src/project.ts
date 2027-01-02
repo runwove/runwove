@@ -216,11 +216,20 @@ export async function atomicWrite(target: string, text: string) {
   }
 }
 
-export async function mutate(ctx: Project, change: (previous?: Run) => Promise<Run>) {
+export async function withProjectLock<T>(ctx: Project, operation: () => Promise<T>) {
   const release = await lockfile.lock(ctx.meta, {
     retries: { retries: 4, minTimeout: 30, maxTimeout: 250 },
   })
   try {
+    return await operation()
+  }
+  finally {
+    await release()
+  }
+}
+
+export async function mutate(ctx: Project, change: (previous?: Run) => Promise<Run>) {
+  return withProjectLock(ctx, async () => {
     const previous = await readRun(ctx)
     const previousId = previous?.runId
     const revision = previous?.revision
@@ -234,8 +243,5 @@ export async function mutate(ctx: Project, change: (previous?: Run) => Promise<R
       await persist(join(ctx.meta, 'history', `${previous.runId}.json`), previous)
     await persist(join(ctx.meta, 'state.json'), run)
     return run
-  }
-  finally {
-    await release()
-  }
+  })
 }

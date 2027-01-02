@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
 import { McpServer } from '@modelcontextprotocol/server'
 import { serveStdio } from '@modelcontextprotocol/server/stdio'
-import { artifactImpact, changeMemory, createLocalRun, diagnose, findInstalled, getMemory, inspectInstalled, installWorkflow, listArtifacts, listMemory, listRuns, openInstalled, prepareEnvironment, prepareWorkflow, projectPackage, projectScope, readSkill, searchWorkflows, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
+import { artifactImpact, changeMemory, createLocalRun, diagnose, findInstalled, getMemory, inspectInstalled, installWorkflow, listArtifacts, listMemory, listRuns, openInstalled, prepareEnvironment, prepareWorkflow, projectPackage, projectScope, readSkill, repairArtifact, searchWorkflows, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
 import { z } from 'zod'
 
 const id = z.string().regex(/^[a-z][\w-]{0,79}$/i)
@@ -257,12 +257,20 @@ export async function createLocalServer(options: LocalOptions = {}) {
       history: await listRuns(root),
     }
   })
-  tool('artifact_get', '读取已校验的小型文本快照。大型文件或媒体请在本地工作台查看。', {
+  const target = {
     ...project,
     runId: z.uuid(),
     id,
     artifactRevision: revision,
-  }, 'read', async ({ projectId, runId, id, artifactRevision }) =>
+  }
+  tool('artifact_repair_plan', '仅预览如何用完整副本补回当前修订缺失的工作文件或快照。', target, 'read', async ({ projectId, runId, id, artifactRevision }) =>
+    repairArtifact(await scope.resolve(projectId), id, artifactRevision, { runId }))
+  tool('artifact_repair', '用户明确同意此计划后补回缺失文件。不覆盖、不审批、不重启运行。', {
+    ...target,
+    planId: digest,
+  }, 'write', async ({ projectId, runId, id, artifactRevision, planId }) =>
+    repairArtifact(await scope.resolve(projectId), id, artifactRevision, { runId, allow: planId }))
+  tool('artifact_get', '读取已校验的小型文本快照。大型文件或媒体请在本地工作台查看。', target, 'read', async ({ projectId, runId, id, artifactRevision }) =>
     showArtifact(await scope.resolve(projectId), id, artifactRevision, { runId }))
   tool('artifact_impact', '返工前预览受影响的下游修订。', { ...project, id }, 'read', async ({ projectId, id }) => artifactImpact(await scope.resolve(projectId), id))
 

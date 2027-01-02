@@ -279,8 +279,20 @@ onMounted(() => refresh(true))
             {{ run.workflow.name }} <span>{{ run.workflow.version.startsWith('0.0.0-dev.h') ? `调试快照 ${run.workflow.digest.slice(0, 10)}` : `v${run.workflow.version}` }}</span> · 当前阶段 {{ stageNames[run.stageId] ?? run.stageId }}
             <span v-if="run.workflow.registry"> · @{{ run.workflow.registry.author }} · {{ run.workflow.registry.origin }}</span>
           </p>
-          <p v-if="run.modified.length" role="alert">
-            以下文件已变更，请重新登记后再确认。{{ run.modified.join('、') }}
+          <p v-for="issue in run.artifactIssues" :key="issue.revision" role="alert">
+            {{ issue.path }} · 修订 {{ issue.revision }}
+            <template v-if="issue.repair === 'working'">
+              工作文件缺失，可在工作台从审阅快照恢复。
+            </template>
+            <template v-else-if="issue.repair === 'snapshot'">
+              审阅快照缺失，可在工作台从原文件补回。
+            </template>
+            <template v-else-if="issue.snapshot !== 'ok'">
+              审阅快照无法校验，请检查项目备份。
+            </template>
+            <template v-else>
+              工作文件已变更或无法读取，请核对后再登记。
+            </template>
           </p>
           <p v-for="issue in run.findings.filter(f => f.severity === 'blocking')" :key="issue.field" role="alert">
             {{ issue.field }} · {{ issue.message }}

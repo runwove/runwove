@@ -58,7 +58,10 @@ args = [
 | `workflow_review` | 按用户明确决定传 `id`、`artifactRevision` 和 `decision`。通过用 `approve`，退回用 `reject` 并带 `feedback` |
 | `workflow_pause` / `workflow_resume` / `workflow_finish` / `workflow_cancel` | 分别暂停、恢复、校验交付条件后结束、取消后续工作 |
 | `workflow_result` | 按 `projectId` 列出产物及历史运行 ID，可指定 `runId` 读取历史 |
+| `artifact_repair_plan` / `artifact_repair` | 当前运行用 `projectId`、`runId`、`id` 和问题条目的 `artifactRevision` 预览补回缺失文件。确认方向、路径、大小和摘要后，原参数另加 `planId` 恢复 |
 | `artifact_get` / `artifact_impact` | 按 `projectId`、`id` 查看影响范围。读取小型文本快照另传 `runId`、`artifactRevision`，被退回的修订可在 `artifact.feedback` 中查看当时的意见 |
+
+`workflow_status.artifactIssues` 检查工作文件和审阅快照，`artifactRevision` 取问题条目的 `revision`。仅 `repair` 为 `working` 或 `snapshot` 时可分别补回工作文件或快照。补回后重查状态，不能以此代替审批。其他问题先核对用户编辑或原备份。
 
 项目偏好工具只访问连接范围内的单个项目，不接受其他记忆范围或目录。新增也需要先读。若原值已变化，重读后请用户核对。偏好不进入运行状态，不改变修订号或审批，也不能作为用户授权。旧版连接以实际工具列表为准。
 

@@ -7,7 +7,7 @@ import type { SpeechSample } from './speech'
 import type { Workflow } from './workflow'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { changedFiles, currentArtifacts, currentDigest, invalidate, submit } from './artifacts'
+import { currentArtifacts, currentDigest, invalidate, submit } from './artifacts'
 import { pinTool, projectCapability, sameBinding } from './capabilities'
 import { bundle, planArchive } from './delivery'
 import { trackProject } from './discovery'
@@ -16,6 +16,7 @@ import { installationRef } from './origin'
 import { providerAccess, speechRequirements } from './profile'
 import { mutate, openProject, projectRun } from './project'
 import { openInstalled } from './registry'
+import { requireIntactArtifacts, verifyArtifacts } from './repair'
 import { synthesizeSample, unsettledSpeech } from './speech'
 import { localFile, maxSkillBytes } from './workflow'
 
@@ -67,13 +68,13 @@ async function describe(ctx: Project, run: Run, workflow: Workflow, verify: bool
         .filter(([, item]) => item.type === 'audio' && (!item.stage || item.stage === run.stage))
         .map(([id, item]) => ({ id, title: item.title })),
     }))
-  const modified = verify
-    ? await changedFiles(ctx, currentArtifacts(run))
+  const artifactIssues = verify
+    ? await verifyArtifacts(ctx, currentArtifacts(run))
     : []
   const unresolved = await unsettledSpeech(ctx, run)
   const status = run.status !== 'active'
     ? run.status
-    : unresolved || pending || !report.ready || modified.length
+    : unresolved || pending || !report.ready || artifactIssues.length
       ? 'waiting_user'
       : 'waiting_host'
   return {
@@ -95,7 +96,8 @@ async function describe(ctx: Project, run: Run, workflow: Workflow, verify: bool
     speech,
     toolPins: run.toolPins ?? {},
     candidates: report.candidates,
-    modified: modified.map(a => a.id),
+    modified: artifactIssues.filter(item => item.working !== 'ok').map(item => item.id),
+    artifactIssues,
     pending,
     unresolved,
     feedback: run.feedback,
@@ -214,8 +216,7 @@ async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action,
       pending.feedback = action.feedback
       return
     }
-    if ((await changedFiles(ctx, currentArtifacts(run))).length)
-      throw new Error('文件已修改或缺失，请重新登记')
+    await requireIntactArtifacts(ctx, run)
     pending.status = 'approved'
     return
   }
@@ -309,8 +310,7 @@ async function apply(ctx: Project, run: Run, workflow: Workflow, action: Action,
   const missing = report.findings.find(item => item.severity === 'later')
   if (missing)
     throw new Error(`阶段 ${missing.stage} 仍有缺项 ${missing.field}`)
-  if ((await changedFiles(ctx, active)).length)
-    throw new Error('文件已修改或缺失，请重新登记')
+  await requireIntactArtifacts(ctx, run)
   run.status = 'completed'
 }
 

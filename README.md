@@ -377,6 +377,20 @@ pnpm dev artifact show final --at "$AT" --project ./demo --output 旧版.mp4
 
 此行为适用于当前源码。读取 beta.2 等旧项目时，只能关联项目中仍保留的最后一条意见。查看历史不改写文件。
 
+### 迁移后补回缺失的产物文件
+
+`status --verify` 检查当前待审和已确认修订的工作文件、审阅快照。审批及结束运行前也会重新校验。历史稿件按需用 `artifact show` 校验。`modified` 仍只列工作文件异常，`artifactIssues` 分别报告 `working` 和 `snapshot` 的状态。大文件按流读取，同一轮检查共享的快照只读一次。
+
+如果 `repair` 为 `working`，可从完整快照补回原路径。为 `snapshot` 时，可从未变更的工作文件补回缺失的快照。用问题条目的 `id` 和 `revision`，另带当前运行 ID。先查看计划，核对项目、修订、方向、路径、大小和摘要，同意后再执行第二条命令。
+
+```sh
+pnpm dev artifact repair script --project ./demo --run "$RUN" --at "$AT" --json
+pnpm dev artifact repair script --project ./demo --run "$RUN" --at "$AT" --allow "$PLAN" --json
+pnpm dev status --project ./demo --verify --json
+```
+
+恢复不改变运行进度或审批。遇到旧计划、已有目标文件、链接、父目录缺失或来源不符时停止。两份都缺失、已有文件损坏或用户改过工作文件时，请先核对修改或原备份，不要删文件来强行恢复。旧版 CLI 先用 `--help` 核对是否支持此命令。
+
 ### 工作流包与项目产物
 
 `pack` 面向工作流作者。请用独立的工作流源目录打包。视频示例的 ZIP 只有 `runwove.yaml`、`WORKFLOW.md` 和 `skills/writing/SKILL.md`。清单中的 `artifacts` 和 `outputs` 只定义交付要求。运行时生成的文稿、分镜和 MP4 留在用户本机项目目录。视频示例 1.2.0 审阅成片后即可完成，旧项目继续绑定原版本。

@@ -48,10 +48,15 @@ export async function currentDigest(ctx: Project, path: string) {
   return fileDigest(await localFile(ctx.root, projectPath(path)))
 }
 
-export async function fileDigest(file: string) {
+export async function fileDigest(file: string, expectedSize?: number) {
   const hash = createHash('sha256')
-  for await (const chunk of createReadStream(file))
+  let size = 0
+  for await (const chunk of createReadStream(file)) {
+    size += chunk.length
     hash.update(chunk)
+  }
+  if (expectedSize !== undefined && size !== expectedSize)
+    throw new Error('产物文件大小不匹配')
   return hash.digest('hex')
 }
 

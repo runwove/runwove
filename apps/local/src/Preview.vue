@@ -14,11 +14,16 @@ const loaded = ref(false)
 watch([
   () => props.run.runId,
   () => props.item.revision,
-], async (_, __, onCleanup) => {
+  () => props.run.artifactIssues.find(issue => issue.revision === props.item.revision)?.snapshot,
+], async ([, , snapshot], __, onCleanup) => {
   const { item, run } = props
   const controller = new AbortController()
   url.value = content.value = error.value = ''
   loaded.value = false
+  if (snapshot && snapshot !== 'ok') {
+    error.value = '暂时无法预览此修订，请先恢复审阅快照。'
+    return
+  }
   let objectURL = ''
   onCleanup(() => {
     controller.abort()
@@ -75,7 +80,7 @@ watch([
         <button :disabled="busy || !loaded" @click="emit('reject')">
           <Undo2 />退回修改
         </button>
-        <button class="primary" :disabled="busy || !loaded || !!run.modified.length" @click="emit('approve')">
+        <button class="primary" :disabled="busy || !loaded || !!run.artifactIssues.length" @click="emit('approve')">
           <Check />确认通过
         </button>
       </div>

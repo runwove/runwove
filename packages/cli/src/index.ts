@@ -52,6 +52,7 @@ const help = `Runwove · 本地工作流
   runwove project index <目录>          重新登记已存在的项目
   runwove history                       列出当前和归档运行 ID
   runwove artifact list [--run ID]      列出运行中的产物修订
+  runwove artifact repair <ID> --at N   预览补回缺失的工作文件或快照，确认后附加 --allow 计划ID
   runwove artifact show <ID> --at N     读快照，可加 --run ID 或 --output 文件名
   runwove artifact impact <ID>          预览改稿对已审产物的影响
   runwove run <local:名称@版本>         在项目中新建运行，可用 --digest 锁定已核对的摘要
@@ -539,6 +540,19 @@ async function main() {
     return print(await local.listProviders())
   if (command === 'artifact') {
     const id = positionals[2]
+    if (source === 'repair') {
+      if (!id || positionals.length !== 3 || !values.at || !/^[1-9]\d*$/.test(values.at) || values.allow === ''
+        || Object.keys(values).some(key => ![
+          'project',
+          'at',
+          'run',
+          'allow',
+          'json',
+        ].includes(key))) {
+        throw new Error('用法 runwove artifact repair <ID> --at N [--run 当前运行ID] [--allow 计划ID]')
+      }
+      return print(await local.repairArtifact(project, id, Number(values.at), { runId: values.run, allow: values.allow }))
+    }
     if (source === 'list' && positionals.length === 2)
       return print(await local.listArtifacts(project, values.run))
     if (source === 'impact' && id && positionals.length === 3 && values.run === undefined)

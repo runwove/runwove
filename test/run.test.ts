@@ -1,8 +1,8 @@
 import type { Action, Installation } from '@runwove/runtime-local'
-import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { artifactImpact, createProject, listArtifacts, listRuns, readSkill, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
+import { artifactImpact, createProject, listArtifacts, listRuns, readSkill, repairArtifact, showArtifact, startRun, status, updateRun } from '@runwove/runtime-local'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { installFixture } from './fixtures'
 
@@ -287,4 +287,85 @@ it('binds review receipts to the run and exact artifact even after pause and res
     ...request,
     review: { ...review, id: 'other' },
   })).rejects.toThrow(/请求已处理/)
+})
+
+it('repairs missing copies without advancing a review or linking the working file to its snapshot', async () => {
+  const path = join(root, submit.path)
+  await writeFile(path, '同一稿')
+  const { pending, runId } = await act(submit)
+  const { digest, id, revision } = pending!
+  const object = join(root, '.runwove/objects', digest)
+  await rm(object)
+  expect((await status(root, true)).artifactIssues).toMatchObject([
+    {
+      id,
+      working: 'ok',
+      snapshot: 'missing',
+      repair: 'snapshot',
+    },
+  ])
+  await expect(send({ type: 'approve' })).rejects.toThrow(/快照/)
+  const preview = await repairArtifact(root, id, revision, { runId })
+  expect(preview).toMatchObject({ status: 'preview', repair: 'snapshot', digest })
+  await expect(stat(object)).rejects.toThrow(/ENOENT/)
+  await act({ type: 'pause' })
+  await expect(repairArtifact(root, id, revision, { allow: preview.planId })).rejects.toThrow(/重新预览/)
+  const paused = await repairArtifact(root, id, revision)
+  await writeFile(path, '已变更')
+  await expect(repairArtifact(root, id, revision, { allow: paused.planId })).rejects.toThrow(/来源内容已变化/)
+  await expect(stat(object)).rejects.toThrow(/ENOENT/)
+  await writeFile(path, '同一稿')
+  const state = join(root, '.runwove/state.json')
+  const bytes = await readFile(state)
+  const result = await repairArtifact(root, id, revision, { runId, allow: paused.planId })
+  expect(result.status).toBe('repaired')
+  expect(await readFile(state)).toEqual(bytes)
+  expect((await status(root, true)).pending).toEqual(pending)
+  expect((await stat(object)).ino).not.toBe((await stat(path)).ino)
+  await act({ type: 'resume' })
+  await act({ type: 'approve' })
+  await rm(path)
+  const missing = await status(root, true)
+  expect(missing.modified).toEqual([id])
+  expect(missing.status).toBe('waiting_user')
+  const file = await repairArtifact(root, id, revision)
+  expect(file.repair).toBe('working')
+  await writeFile(path, '保留用户新稿')
+  await expect(repairArtifact(root, id, revision, { allow: file.planId })).rejects.toThrow(/不覆盖/)
+  expect(await readFile(path, 'utf8')).toBe('保留用户新稿')
+  await rm(path)
+  await repairArtifact(root, id, revision, { allow: file.planId })
+  expect(await readFile(path, 'utf8')).toBe('同一稿')
+  await writeFile(path, '重新编辑')
+  expect(await readFile(object, 'utf8')).toBe('同一稿')
+})
+
+it('refuses damaged copies, symlink parents and repairs against an old run', async () => {
+  const folder = join(root, '文档')
+  await mkdir(folder)
+  const path = join(folder, submit.path)
+  await writeFile(path, 'aaa')
+  const { pending, runId } = await act({ ...submit, path: '文档/文稿.md' })
+  const { digest, id, revision } = pending!
+  const object = join(root, '.runwove/objects', digest)
+  await chmod(object, 0o600)
+  await writeFile(object, 'bbb')
+  expect((await status(root, true)).artifactIssues[0]).toMatchObject({ snapshot: 'invalid', repair: null })
+  await expect(repairArtifact(root, id, revision)).rejects.toThrow(/不覆盖/)
+  await expect(send({ type: 'approve' })).rejects.toThrow(/快照/)
+  await rm(path)
+  await expect(repairArtifact(root, id, revision)).rejects.toThrow(/不覆盖/)
+  await writeFile(object, 'aaa')
+  const plan = await repairArtifact(root, id, revision)
+  const outside = join(dir, 'outside')
+  await rename(folder, outside)
+  await expect(repairArtifact(root, id, revision)).rejects.toThrow(/不覆盖/)
+  await symlink(outside, folder)
+  await expect(repairArtifact(root, id, revision, { allow: plan.planId })).rejects.toThrow(/不覆盖/)
+  await expect(stat(join(outside, submit.path))).rejects.toThrow(/ENOENT/)
+  await act({ type: 'reject', feedback: '重写' })
+  await expect(repairArtifact(root, id, revision)).rejects.toThrow(/当前待审/)
+  await act({ type: 'cancel' })
+  await startRun(root, pin)
+  await expect(repairArtifact(root, id, revision, { runId })).rejects.toThrow(/运行已更换/)
 })

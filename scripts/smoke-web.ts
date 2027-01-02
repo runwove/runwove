@@ -68,6 +68,32 @@ try {
       await page.getByText(text, { exact: true }).waitFor()
     }
     await submit('第一稿')
+    const { pending, runId } = cli('status')
+    await rm(join(project, '.runwove/objects', pending.digest))
+    await button('刷新').click()
+    await page.getByRole('alert').filter({ hasText: '审阅快照缺失' }).waitFor()
+    await page.getByText('暂时无法预览此修订', { exact: false }).waitFor()
+    assert.ok(await button('确认通过').isDisabled())
+    if (process.env.RUNWOVE_SCREENSHOTS) {
+      await page.screenshot({
+        path: join(process.env.RUNWOVE_SCREENSHOTS, 'missing-snapshot.png'),
+      })
+    }
+    const options = [
+      'artifact',
+      'repair',
+      pending.id,
+      '--at',
+      String(pending.revision),
+      '--run',
+      runId,
+    ]
+    const preview = cli(...options)
+    assert.equal(preview.repair, 'snapshot')
+    assert.equal(cli(...options, '--allow', preview.planId).status, 'repaired')
+    await button('刷新').click()
+    await page.getByText('第一稿', { exact: true }).waitFor()
+    assert.equal(await page.getByRole('alert').count(), 0)
     await button('退回修改').click()
     await page.locator('textarea').fill('缩短开头')
     await button('提交修改意见').click()

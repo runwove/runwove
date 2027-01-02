@@ -97,6 +97,32 @@ async function start() {
       artifactRevision: pending.revision,
     }
     await denied('workflow_review', { ...review, artifactRevision: 1 }, /待审产物/)
+    await rm(join(project, path))
+    const target = {
+      projectId,
+      runId: pending.runId,
+      id: 'script',
+      artifactRevision: pending.revision,
+    }
+    const damaged = await call('workflow_status', { projectId })
+    assert.ok(Array.isArray(damaged.artifactIssues) && damaged.artifactIssues[0].repair === 'working')
+    const plan = await call('artifact_repair_plan', target)
+    assert.equal(plan.status, 'preview')
+    await denied('workflow_review', review, /缺失/)
+    await denied('artifact_repair', {
+      ...target,
+      planId: '0'.repeat(64),
+    }, /重新预览/)
+    await denied('artifact_repair_plan', {
+      ...target,
+      runId: randomUUID(),
+    }, /运行已更换/)
+    const repair = await call('artifact_repair', { ...target, planId: plan.planId })
+    assert.equal(repair.status, 'repaired')
+    assert.equal(await readFile(join(project, path), 'utf8'), '第一稿')
+    const recovered = await call('workflow_status', { projectId })
+    assert.deepEqual(cursor(recovered), cursor(pending))
+    assert.deepEqual(recovered.artifactIssues, [])
     const rejected = await call('workflow_review', { ...review, decision: 'reject', feedback: '改开头' })
     assert.equal(rejected.feedback, '改开头')
     await denied('workflow_review', review, /请求已处理/)
