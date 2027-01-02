@@ -20,7 +20,7 @@ const help = `Runwove · 本地工作流
   runwove publish <源目录> [--compare]  本机预览，--compare 联网对比本人最高稳定版，确认后附加 --allow 计划ID
   runwove submissions [分页偏移]       列出当前作者的提交、审核进度和分发统计
   runwove submission <版本链接>        查看本人固定版本的审核反馈和分发统计
-  runwove subscribe <版本链接>         预览固定版本订阅，确认后附加 --allow 计划ID
+  runwove subscribe <版本链接>         预览固定版本订阅和推荐稳定版，确认后附加 --allow 计划ID
   runwove unsubscribe <版本链接>       预览取消固定版本订阅，确认后附加 --allow 计划ID
   runwove updates [分页偏移]           查找订阅工作流的稳定版更新
   runwove compare cloud:<原版本ID> cloud:<目标版本ID>  查看权限、清单和文件变化

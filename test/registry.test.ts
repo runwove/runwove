@@ -183,6 +183,63 @@ it('keeps credentials bound to the configured service', async () => {
   expect(send).not.toHaveBeenCalled()
 })
 
+it('keeps subscription approval pinned when the recommended release changes', async () => {
+  const digest = 'a'.repeat(64)
+  const manifest = { author: 'alice', name: 'article', version: '1.0.0' }
+  const release = {
+    ...manifest,
+    id,
+    manifest,
+    state: 'published',
+    size: 42,
+    archiveHash: 'c'.repeat(64),
+    digest,
+  }
+  const pin = {
+    id: randomUUID(),
+    version: '1.1.0',
+    digest: 'b'.repeat(64),
+  }
+  const ref = `cloud:${id}`
+  const send = vi.fn()
+  vi.stubGlobal('fetch', send)
+  send.mockResolvedValueOnce(Response.json(release))
+  const original = await accessRelease('subscribe', ref)
+  if (!('planId' in original))
+    throw new Error('missing plan')
+  expect(original).toHaveProperty('recommended', undefined)
+  send.mockResolvedValueOnce(Response.json({
+    ...release,
+    recommended: { ...pin, link: 'https://other.test/', private: token },
+  }))
+  const preview = await accessRelease('subscribe', ref)
+  expect(preview).toMatchObject({ id, digest, planId: original.planId })
+  expect(preview).toHaveProperty('recommended', { ...pin, link: `${origin}/v1/releases/${pin.id}` })
+  for (const change of [
+    { version: '1.2.0-rc.1' },
+    { id: '../wrong' },
+    { id },
+    { digest: 'broken' },
+  ]) {
+    send.mockResolvedValueOnce(Response.json({
+      ...release,
+      recommended: {
+        ...pin,
+        ...change,
+      },
+    }))
+    expect(await accessRelease('subscribe', ref)).toEqual(original)
+  }
+  send.mockResolvedValueOnce(Response.json({ ...release, recommended: null }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  expect(await accessRelease('subscribe', ref, original.planId)).toMatchObject({ id, digest, subscribed: true })
+  for (const [url, options] of send.mock.calls.slice(0, -1)) {
+    expect(url).toBe(`${origin}/v1/releases/${id}`)
+    expect(options.method).toBe('GET')
+  }
+  expect(send).toHaveBeenLastCalledWith(`${origin}/v1/subscriptions/${id}`, expect.objectContaining({ method: 'PUT' }))
+})
+
 it('checks archive bytes and content, then asks for separate install approval', async () => {
   await appendFile(join(source, 'runwove.yaml'), 'author: alice\nlicense: MIT\n')
   const { manifest } = await loadWorkflow(source)

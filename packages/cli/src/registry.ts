@@ -135,6 +135,7 @@ interface Release {
   state: string
   subscribed?: boolean
   subscriptionRevision?: string
+  recommended?: Pin | null
 }
 
 function verifyRelease(release: Release, id?: string) {
@@ -484,6 +485,25 @@ export async function removeRevoked(source: string, allow?: string) {
   }, item.subscriptionRevision, '此版本已下架。仅移除这条订阅记录，保留本机安装、项目及其他版本的订阅。', allow)
 }
 
+// Recommendations are advisory. They never choose the target or enter its approval.
+function recommendation(origin: string, release: Release) {
+  const pin = release.recommended
+  if (pin == null)
+    return pin
+  if (!validPin(pin) || !/^\d+\.\d+\.\d+$/.test(pin.version)
+    || !pin.version.split('.').every(n => Number.isSafeInteger(Number(n)) && String(Number(n)) === n)
+    || (pin.id === release.id && (pin.digest !== release.digest || pin.version !== release.version))
+    || (pin.id !== release.id && pin.version === release.version)) {
+    return undefined
+  }
+  return {
+    id: pin.id,
+    version: pin.version,
+    digest: pin.digest,
+    link: `${origin}/v1/releases/${pin.id}`,
+  }
+}
+
 export async function accessRelease(operation: 'subscribe' | 'unsubscribe' | 'install', source: string, allow?: string) {
   const api = await client()
   const id = releaseId(api.origin, source)
@@ -511,8 +531,13 @@ export async function accessRelease(operation: 'subscribe' | 'unsubscribe' | 'in
   if (operation === 'subscribe') {
     const plan = { ...target, manifest: release.manifest, files: release.files }
     const planId = api.confirm(plan, allow)
-    if (!allow)
-      return { ...plan, planId }
+    if (!allow) {
+      return {
+        ...plan,
+        planId,
+        recommended: recommendation(api.origin, release),
+      }
+    }
     const response = await api.send(`subscriptions/${id}`, 'PUT', { digest })
     if (response.status !== 204)
       throw new Error('未收到有效的订阅回执，请检查订阅列表')
