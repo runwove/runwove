@@ -246,6 +246,14 @@ it('keeps credentials bound to the configured service', async () => {
   await expect(accessRelease('subscribe', `https://other.test/v1/releases/${id}`)).rejects.toThrow('版本链接')
   await expect(accessRelease('subscribe', `https://other.test/workflows/${id}`)).rejects.toThrow('版本链接')
   await expect(accessRelease('subscribe', `cloud:${id}/archive`)).rejects.toThrow('版本链接')
+  for (const link of [
+    `https://other.test/workflows/${id}`,
+    `${origin}/workflows/${id}?next=other`,
+    `${origin}/workflows/${id}#fragment`,
+    `${origin}/v1/releases/${id}/archive`,
+  ]) {
+    await expect(accessRelease('install', link)).rejects.toThrow('版本链接')
+  }
   await writeFile(file, JSON.stringify({ origin: 'http://remote.test', token }))
   await expect(subscriptions()).rejects.toThrow('会话无效')
   await writeFile(file, `bad session ${token}`)
@@ -329,7 +337,9 @@ it('checks archive bytes and content, then asks for separate install approval', 
     archiveHash: '',
   }
   let bytes = Buffer.alloc(0)
-  let subscribed = false
+  let subscribed: boolean | undefined = false
+  let revision = '1'.repeat(32)
+  let downloads = 0
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     expect(init.redirect).toBe('error')
     expect(new Headers(init.headers).get('Authorization')).toBe(`Bearer ${token}`)
@@ -342,15 +352,23 @@ it('checks archive bytes and content, then asks for separate install approval', 
       release.size = bytes.length
       return Response.json(release, { status: 201 })
     }
-    if (url === `${origin}/v1/releases/${id}`)
-      return Response.json(release)
+    if (url === `${origin}/v1/releases/${id}`) {
+      return Response.json({
+        ...release,
+        subscribed,
+        subscriptionRevision: subscribed ? revision : undefined,
+      })
+    }
     if (url === `${origin}/v1/subscriptions/${id}` && init.method === 'PUT') {
       expect(new Headers(init.headers).get('X-Runwove-Digest')).toBe(release.digest)
       subscribed = true
       return new Response(null, { status: 204 })
     }
-    if (url === `${origin}/v1/releases/${id}/archive` && subscribed)
-      return new Response(bytes)
+    if (url === `${origin}/v1/releases/${id}/archive`) {
+      downloads++
+      if (subscribed)
+        return new Response(bytes)
+    }
     return new Response(null, { status: 403 })
   })
   const receipt = await publish(source, plan.planId)
@@ -364,7 +382,11 @@ it('checks archive bytes and content, then asks for separate install approval', 
     throw new Error('missing subscription preview')
   expect(subscribed).toBe(false)
   const ref = `cloud:${id}`
-  await expect(accessRelease('install', ref)).rejects.toThrow('403')
+  const web = `${origin}/workflows/${id}`
+  await expect(accessRelease('install', web)).rejects.toThrow('subscribe')
+  subscribed = undefined
+  await expect(accessRelease('install', ref)).rejects.toThrow('无法核对订阅状态')
+  expect(downloads).toBe(0)
   await accessRelease('subscribe', ref, sub.planId)
   const original = release.archiveHash
   release.archiveHash = '0'.repeat(64)
@@ -373,12 +395,20 @@ it('checks archive bytes and content, then asks for separate install approval', 
   release.digest = '0'.repeat(64)
   await expect(accessRelease('install', ref)).rejects.toThrow('摘要')
   release.digest = plan.digest
-  const install = await accessRelease('install', ref)
+  expect(await accessRelease('install', receipt.link)).toMatchObject({ source: receipt.link, digest: plan.digest })
+  const install = await accessRelease('install', web)
+  expect(install).toMatchObject({ source: web, digest: plan.digest })
   if (!('planId' in install))
     throw new Error('missing installation preview')
   await expect(accessRelease('install', ref, sub.planId)).rejects.toThrow('重新预览')
+  await expect(accessRelease('install', ref, install.planId)).rejects.toThrow('重新预览')
+  revision = '2'.repeat(32)
+  await expect(accessRelease('install', web, install.planId)).rejects.toThrow('重新预览')
   expect(await listWorkflows()).toEqual([])
-  const result = await accessRelease('install', ref, install.planId)
+  const current = await accessRelease('install', web)
+  if (!('planId' in current))
+    throw new Error('missing renewed installation preview')
+  const result = await accessRelease('install', web, current.planId)
   expect(result).toMatchObject({
     digest: plan.digest,
     version: manifest.version,

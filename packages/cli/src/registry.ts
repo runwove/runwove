@@ -558,6 +558,11 @@ export async function accessRelease(operation: 'subscribe' | 'unsubscribe' | 'in
     return { ...target, subscribed: true }
   }
 
+  if (release.subscribed === false)
+    throw new Error('当前账号未订阅此版本，请先用 subscribe 预览并确认订阅，再单独确认安装')
+  if (release.subscribed !== true)
+    throw new Error('无法核对订阅状态，已停止下载')
+
   return withArchive(api, release, async ({ path, local, registry }) => {
     // The temporary filename changes on each preview. Keep the local install guard as a second check.
     const { planId: localId, diagnostics, installed, ...details } = local
@@ -567,7 +572,7 @@ export async function accessRelease(operation: 'subscribe' | 'unsubscribe' | 'in
       source,
       network: true,
     }
-    const planId = api.confirm(plan, allow)
+    const planId = api.confirm({ ...plan, revision: release.subscriptionRevision }, allow)
     if (!allow) {
       return {
         ...plan,

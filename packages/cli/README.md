@@ -38,4 +38,6 @@ pnpm dlx runwove pack my-article --output my-article.zip
 
 注册中心联调命令见[发布、订阅和安装](https://github.com/runwove/runwove#注册中心联调)。使用内测版时，用 `pnpm dlx runwove@next --version` 核对版本，使用 `npm install --global runwove@next` 安装，再执行 `runwove setup`。运行 `runwove login <可信来源>`，在浏览器核对登录码后用 `runwove whoami` 查看身份，`runwove logout` 退出。需要内测账号和可用的系统密钥环。普通本机项目无需注册中心。
 
+安装已订阅版本时，若 `runwove --help` 列出 `install <版本链接>`，可用 `runwove install <版本链接> --json` 预览当前登录站点的固定版本。旧版用 `runwove install cloud:<版本ID> --json`。核对来源和权限后，在原命令追加本次安装的 `--allow <planId>`。订阅和安装分别确认。
+
 [使用说明与源码](https://github.com/runwove/runwove#readme) · [MCP 配置](https://github.com/runwove/runwove/tree/main/packages/mcp)

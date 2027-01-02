@@ -29,7 +29,8 @@ const help = `Runwove · 本地工作流
   runwove subscriptions --match <查找词> [分页偏移]  按标题、名称或名称@版本精确查找订阅
   runwove subscriptions --revoked [分页偏移]  只查本人已下架的订阅，可加 --match
   runwove unsubscribe <版本链接> --revoked  预览移除已下架的订阅，确认后附加 --allow 计划ID
-  runwove install cloud:<版本ID>       下载并预览已订阅版本，确认后附加 --allow 计划ID
+  runwove install <版本链接>           下载并预览已订阅版本，确认后附加 --allow 计划ID
+  runwove install cloud:<版本ID>       按当前注册中心的固定版本 ID 预览安装
   runwove prepare <名称@版本>           预览依赖环境，确认后附加 --allow 计划ID
   runwove uninstall <名称@版本>         预览卸载，确认后附加 --allow 计划ID
   runwove provider add minimax          临时打开本机连接页，仅在浏览器中填写密钥
@@ -509,7 +510,8 @@ async function main() {
       return print(await registry.compare(source, positionals[2]!))
     return print(await registry[command](positionals[1]))
   }
-  if (command === 'publish' || command === 'subscribe' || command === 'unsubscribe' || (command === 'install' && source.startsWith('cloud:'))) {
+  const registryInstall = command === 'install' && /^(?:cloud:|https?:\/\/)/.test(source)
+  if (command === 'publish' || command === 'subscribe' || command === 'unsubscribe' || registryInstall) {
     if (positionals.length !== 2 || Object.keys(values).some(key => key !== 'json' && key !== 'allow' && key !== 'revoked' && key !== 'compare'))
       throw new Error('注册中心命令参数无效，请使用 runwove --help 查看用法')
     const registry = await import('./registry')
@@ -622,7 +624,7 @@ async function main() {
   }
   if (command === 'install') {
     if (!positionals[1])
-      throw new Error('请提供目录或 ZIP')
+      throw new Error('请提供目录、ZIP、内置示例或已订阅的固定版本链接')
     const path = source === 'builtin:video-production'
       ? fileURLToPath(new URL('../web/example.zip', import.meta.url))
       : source
