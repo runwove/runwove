@@ -1,6 +1,6 @@
 import type { RegistrySource } from '@runwove/runtime-local'
 import { createHash, randomUUID } from 'node:crypto'
-import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { appendFile, chmod, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createProject, initWorkflow, installWorkflow, listWorkflows, loadWorkflow, packWorkflow, prepareWorkflow, startRun, status, uninstallWorkflow } from '@runwove/runtime-local'
@@ -65,7 +65,9 @@ it('uses only the original retained copy without requiring login, and never repl
     installation: { registry },
   })
   expect(await status(project)).toEqual(run)
-  await appendFile(join(plan.destination, pin.digest, 'WORKFLOW.md'), 'changed')
+  const file = join(plan.destination, pin.digest, 'WORKFLOW.md')
+  await chmod(file, 0o600)
+  await appendFile(file, 'changed')
   await expect(restore(project, { registry: true })).rejects.toThrow('改变')
   await rm(join(plan.destination, pin.digest), { recursive: true })
   await expect(restore(project, { registry: true })).rejects.toThrow('不完整或摘要冲突')
