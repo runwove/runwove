@@ -54,6 +54,7 @@ it('keeps credentials bound to the configured service', async () => {
   const send = vi.fn()
   vi.stubGlobal('fetch', send)
   await expect(accessRelease('subscribe', `https://other.test/v1/releases/${id}`)).rejects.toThrow('版本链接')
+  await expect(accessRelease('subscribe', `https://other.test/workflows/${id}`)).rejects.toThrow('版本链接')
   await expect(accessRelease('subscribe', `cloud:${id}/archive`)).rejects.toThrow('版本链接')
   await writeFile(file, JSON.stringify({ origin: 'http://remote.test', token }))
   await expect(subscriptions()).rejects.toThrow('会话无效')
@@ -109,6 +110,7 @@ it('checks archive bytes and content, then asks for separate install approval', 
   await expect(accessRelease('subscribe', receipt.link)).rejects.toThrow('尚未发布')
   release.state = 'published'
   const sub = await accessRelease('subscribe', receipt.link)
+  expect(await accessRelease('subscribe', `${origin}/workflows/${id}`)).toEqual(sub)
   if (!('planId' in sub))
     throw new Error('missing subscription preview')
   expect(subscribed).toBe(false)

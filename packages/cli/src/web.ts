@@ -48,7 +48,7 @@ export async function startWeb(root: URL, port: number, development?: Developmen
   return url('')
 }
 
-function openBrowser(url: string, onFailure: () => void) {
+export function openBrowser(url: string, onFailure: () => void) {
   const win = process.platform === 'win32'
   const command = win
     ? 'rundll32.exe'

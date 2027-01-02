@@ -32,6 +32,6 @@ pnpm dlx runwove pack my-article --output my-article.zip
 
 作者可以用 `runwove import ./existing --output ./draft --name coffee-video` 预览已有工程的工作流草稿。确认后追加 `--allow <planId>`，只在新目录保存。原工程脚本不执行，原文、凭据与历史产物不复制。补齐技能占位说明、审核流程和产物后，再用 `runwove dev ./draft` 调试。用 `pack --check --json` 核对待分享文件，打包时可以附加 `--allow <digest>` 锁定已核对的内容。
 
-注册中心联调命令见[发布、订阅和安装](https://github.com/runwove/runwove#注册中心联调)。仅在已有测试会话时按需使用，普通本机项目无需注册中心。
+注册中心联调命令见[发布、订阅和安装](https://github.com/runwove/runwove#注册中心联调)。当前源码支持 `runwove login <可信来源>`，在浏览器核对登录码后用 `runwove whoami` 查看身份，`runwove logout` 退出。需要内测账号和可用的系统密钥环。普通本机项目无需注册中心。
 
 [使用说明与源码](https://github.com/runwove/runwove#readme) · [MCP 配置](https://github.com/runwove/runwove/tree/main/packages/mcp)

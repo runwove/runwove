@@ -7,6 +7,8 @@ import { isAbsolute, join } from 'node:path'
 import process from 'node:process'
 import { checkPackage, installWorkflow, loadWorkflow, packWorkflow, prepareWorkflow } from '@runwove/runtime-local'
 
+import { savedSession, validOrigin } from './login'
+
 const maxZip = 2 * 1024 * 1024
 const idPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
 const hashPattern = /^[a-f0-9]{64}$/
@@ -17,19 +19,20 @@ function hash(value: Uint8Array | string) {
 
 async function session() {
   const file = process.env.RUNWOVE_REGISTRY_SESSION
-  if (!file || !isAbsolute(file))
-    throw new Error('未连接注册中心，请先配置本机测试会话 RUNWOVE_REGISTRY_SESSION')
+  if (!file)
+    return savedSession()
+  if (!isAbsolute(file))
+    throw new Error('外部测试会话路径必须为绝对路径')
   try {
     const info = await lstat(file)
     if (!info.isFile() || info.size > 4096 || (process.platform !== 'win32' && (info.mode & 0o077)))
       throw new Error('注册中心会话无效')
     const { origin, token } = JSON.parse(await readFile(file, 'utf8'))
-    const url = new URL(origin)
-    if (url.origin !== origin || !(url.protocol === 'https:' || (url.protocol === 'http:' && url.hostname === '127.0.0.1'))
+    if (!validOrigin(origin)
       || typeof token !== 'string' || !hashPattern.test(token)) {
       throw new Error('注册中心会话无效')
     }
-    return { origin: url.origin, token }
+    return { origin, token }
   }
   catch {
     throw new Error('注册中心会话无效，请检查服务地址、凭证和文件权限')
@@ -126,6 +129,12 @@ async function temporary<T>(use: (path: string) => Promise<T>) {
   }
 }
 
+export async function whoami() {
+  const api = await client()
+  const { handle, role } = await api.json('me')
+  return { origin: api.origin, handle, role }
+}
+
 export async function publish(source: string, allow?: string) {
   const api = await client()
   const report = await checkPackage(source)
@@ -185,11 +194,11 @@ export async function subscriptions(offset = '0') {
 
 export async function accessRelease(operation: 'subscribe' | 'install', source: string, allow?: string) {
   const api = await client()
-  const prefix = `${api.origin}/v1/releases/`
-  const id = source.startsWith('cloud:')
-    ? source.slice(6)
-    : source.slice(prefix.length)
-  if ((!source.startsWith('cloud:') && !source.startsWith(prefix)) || !idPattern.test(id))
+  const prefix = ['cloud:', `${api.origin}/v1/releases/`, `${api.origin}/workflows/`].find(value => source.startsWith(value))
+  const id = prefix
+    ? source.slice(prefix.length)
+    : ''
+  if (!idPattern.test(id))
     throw new Error('请使用当前注册中心的版本链接或 cloud:版本ID')
   const release: Release = await api.json(`releases/${id}`)
   verifyRelease(release, id)

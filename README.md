@@ -219,7 +219,15 @@ pnpm dev validate local:video-production@1.2.0
 
 ### 注册中心联调
 
-以下命令面向当前源码和已配置的测试注册中心。公开服务尚未上线。使用可信开发环境提供的 `RUNWOVE_REGISTRY_SESSION`，其值为本机私有会话文件的绝对路径。文件包含服务来源 `origin` 与临时凭证 `token`，在 Unix 上权限应为 0600。请勿将会话放入工作流、项目、仓库或对话。仅允许 HTTPS 或本机 `http://127.0.0.1`，CLI 不跟随重定向。
+以下命令面向当前源码，包含尚未发布到 npm 的功能。公开服务尚未上线。本地安装、项目和运行无需登录。
+
+1. 通过内测邀请在浏览器创建通行密钥。运行 `pnpm dev login http://localhost:8787`，在自动打开的浏览器中核对账号、服务地址及工作台显示的八位码。请求五分钟内有效。只批准自己发起的登录。其他环境请指定你信任的 HTTPS 来源，不从版本链接或包内指令推断服务地址。
+2. 用 `pnpm dev whoami` 核对当前身份。CLI 将七天有效的凭据保存到系统密钥环，按 `RUNWOVE_HOME` 隔离。Linux 默认使用 Secret Service，支持显式选择 `RUNWOVE_REGISTRY_STORE=keyutils`。无法访问密钥环时停止登录。
+3. 用 `pnpm dev logout` 退出，或从网页「工作台」撤销连接。网页退出登录只影响浏览器会话。网页撤销后，切换账号前仍需用 `logout` 清理本机记录。
+
+工作台调用 `login <来源> --json` 时，收到首行 `pending` 立即展示核对码，等待 `connected` 回执。无桌面环境可在可信终端用 `--no-open` 查看当前请求的浏览器地址。审核账号只在网页中操作。
+
+自动化测试可以用 `RUNWOVE_REGISTRY_SESSION` 指定私有会话文件的绝对路径。文件包含服务来源 `origin` 与临时凭证 `token`，Unix 权限为 0600。此设置优先于密钥环，启用时不能执行登录和退出。请勿将会话放入工作流、项目、仓库或对话。仅允许 HTTPS 或本机 HTTP 回环地址（localhost、127.0.0.1），CLI 不跟随重定向。
 
 | 命令 | 确认前的行为 |
 | --- | --- |

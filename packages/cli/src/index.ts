@@ -15,6 +15,8 @@ const help = `Runwove · 本地工作流
   runwove mcp [--project 目录]          启动本地 MCP 服务，可用 --source 指定待导入包
   runwove install builtin:video-production  预览 CLI 内置视频工作流
   runwove install <目录或 ZIP>          预览安装，确认后附加 --allow 计划ID
+  runwove login <注册中心来源>         在浏览器核对本次登录
+  runwove whoami | logout             查看或撤销当前工作台登录
   runwove publish <源目录>             预览提交到注册中心的工作流，确认后附加 --allow 计划ID
   runwove subscribe <版本链接>         预览固定版本订阅，确认后附加 --allow 计划ID
   runwove subscriptions [分页偏移]     列出当前账号已订阅的可下载版本
@@ -172,6 +174,49 @@ async function main() {
     throw new Error('--upgrade 仅用于 setup')
   if (values.digest !== undefined && (command !== 'run' || !source.startsWith('local:') || !/^[a-f0-9]{64}$/.test(values.digest)))
     throw new Error('请用 run local:名称@版本 --digest 指定已核对的 64 位十六进制摘要')
+  if (command === 'login' || command === 'logout' || command === 'whoami') {
+    const opening = command === 'login'
+    if (positionals.length !== (opening ? 2 : 1)
+      || Object.keys(values).some(key => key !== 'json' && !(opening && key === 'no-open'))) {
+      throw new Error('请使用 login <注册中心来源>、whoami 或 logout，不要传递凭据')
+    }
+    const { login, logout } = await import('./login')
+    if (opening) {
+      const { openBrowser } = await import('./web')
+      const controller = new AbortController()
+      const result = await login(source, (url, code) => {
+        const manual = values['no-open']
+        console.log(values.json
+          ? JSON.stringify({
+              status: 'pending',
+              code,
+              url: manual ? url : undefined,
+            })
+          : `请在浏览器核对本次登录码 ${code}${manual
+            ? `\n${url}`
+            : ''}`)
+        if (!manual)
+          openBrowser(url, () => controller.abort(new Error('无法打开浏览器，请在可信终端用 --no-open 重新发起登录')))
+      }, controller.signal)
+      console.log(values.json
+        ? JSON.stringify(result)
+        : `已登录 @${result.handle} · ${result.origin} · ${result.connection}`)
+      return
+    }
+    if (command === 'logout') {
+      const result = await logout()
+      console.log(values.json
+        ? JSON.stringify(result)
+        : '已退出当前工作台登录')
+      return
+    }
+    const { whoami } = await import('./registry')
+    const result = await whoami()
+    console.log(values.json
+      ? JSON.stringify(result)
+      : `@${result.handle} · ${result.role} · ${result.origin}`)
+    return
+  }
   if (command === 'pack') {
     // Hosts may append --project globally. Only the positional source supplies package files.
     const allowed = values.check
