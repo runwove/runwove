@@ -7,6 +7,7 @@ const help = `Runwove · 本地工作流
 
   runwove [--port 端口]                打开本机设置与辅助工具
   runwove setup [--source 技能目录]    为当前用户离线安装 CLI 自带的 Runwove Skill
+  runwove setup --upgrade              备份并更新未改动的官方技能或切换 CLI 位置
   runwove view <ID> [--no-open]       临时打开当前阶段的交互界面
   runwove import [工程] [--output 新目录]  预览工作流草稿，确认后附加 --allow 计划ID
   runwove init [目录] [--name 名称]     创建 Host 工作流模板
@@ -142,6 +143,7 @@ async function main() {
       'verify': { type: 'boolean' },
       'allow': { type: 'string' },
       'digest': { type: 'string' },
+      'upgrade': { type: 'boolean' },
       'from': { type: 'string', multiple: true },
       'config': { type: 'string', multiple: true },
       'input': { type: 'string', multiple: true },
@@ -162,6 +164,8 @@ async function main() {
   }
   if (values.check && command !== 'pack')
     throw new Error('--check 仅用于 pack')
+  if (values.upgrade && command !== 'setup')
+    throw new Error('--upgrade 仅用于 setup')
   if (values.digest !== undefined && (command !== 'run' || !source.startsWith('local:') || !/^[a-f0-9]{64}$/.test(values.digest)))
     throw new Error('请用 run local:名称@版本 --digest 指定已核对的 64 位十六进制摘要')
   if (command === 'pack') {
@@ -173,10 +177,14 @@ async function main() {
       throw new Error('用法 runwove pack [目录] --check 或 --output <文件> [--allow <摘要>]')
   }
   if (command === 'setup') {
-    if (positionals.length !== 1 || values.source === '' || Object.keys(values).some(k => !['source', 'json'].includes(k)))
-      throw new Error('用法 runwove setup [--source 技能目录] [--json]')
+    if (positionals.length !== 1 || values.source === '' || Object.keys(values).some(k => !['source', 'json', 'upgrade'].includes(k)))
+      throw new Error('用法 runwove setup [--upgrade] [--source 技能目录] [--json]')
     const { setupSkill } = await import('./setup')
-    const result = await setupSkill(fileURLToPath(new URL('../', import.meta.url)), values.source)
+    const result = await setupSkill(fileURLToPath(new URL('../', import.meta.url)), values.source, values.upgrade)
+    if (!values.json && result.status === 'upgraded') {
+      console.log(`Runwove Skill 已更新 · ${result.directory}\n原技能备份 · ${result.backup}\n请在工作台中新开会话。`)
+      return
+    }
     console.log(values.json
       ? JSON.stringify(result)
       : `Runwove Skill ${result.status === 'installed'

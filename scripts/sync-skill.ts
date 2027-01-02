@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import process from 'node:process'
 import { skillPaths } from '../packages/cli/src/setup'
+import current from '../packages/cli/src/skill-lock.json' with { type: 'json' }
 
 const [, , revision, repo = '../skills'] = process.argv
 if (!revision || !/^[0-9a-f]{40}$/.test(revision) || process.argv.length > 4)
@@ -34,5 +35,9 @@ const entries = skillPaths.map((name) => {
 })
 for (const { name, text } of entries)
   await writeFile(join(folder, name), text)
-await writeFile(lock, `${JSON.stringify({ revision, files }, null, 2)}\n`)
+const previous = [
+  { revision: current.revision, files: current.files },
+  ...current.previous,
+].filter(entry => entry.revision !== revision)
+await writeFile(lock, `${JSON.stringify({ revision, files, previous }, null, 2)}\n`)
 console.log(`已同步 runwove/skills@${revision}，请核对 git diff 并执行 pnpm check`)

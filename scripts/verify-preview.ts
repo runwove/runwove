@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import process from 'node:process'
@@ -46,11 +46,28 @@ export async function verifyPreview(directory: string) {
     assert.equal((await cli('project', 'list', '咖啡的一天'))[0].projectId, run.projectId)
     assert.equal((await cli('status', '--project', project, '--verify')).runId, run.runId)
 
+    const moved = join(home, '迁移 预览')
+    const old = await readFile(launcher, 'utf8')
+    await rename(cwd, moved)
+    await assert.rejects(execute(pnpm, ['run', 'setup:skill'], { cwd: moved, env }), /--upgrade/)
+    const upgrade = [
+      'exec',
+      'runwove',
+      'setup',
+      '--upgrade',
+      '--json',
+    ]
+    const { stdout } = await execute(pnpm, upgrade, { cwd: moved, env })
+    const result = JSON.parse(stdout)
+    assert.equal(result.status, 'upgraded')
+    assert.equal(await readFile(join(result.backup, 'scripts/runwove.mjs'), 'utf8'), old)
+    assert.equal((await cli('setup', '--upgrade')).status, 'ready')
+    assert.equal((await cli('status', '--project', project, '--verify')).runId, run.runId)
     const edited = join(home, '.agents/skills/runwove/SKILL.md')
     await writeFile(edited, 'local changes')
-    await assert.rejects(execute(pnpm, ['run', 'setup:skill'], { cwd, env }), /备份/)
+    await assert.rejects(execute(pnpm, upgrade, { cwd: moved, env }), /备份/)
     assert.equal(await readFile(edited, 'utf8'), 'local changes')
-    console.log('Preview verified: clean install, offline skill setup, sample import, project recovery and conflict protection.')
+    console.log('Preview verified: clean install, offline skill upgrade, backup, project recovery and conflict protection.')
   }
   finally {
     await rm(home, { recursive: true, force: true })

@@ -1,8 +1,18 @@
-import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { setupSkill, skillPaths } from '../packages/cli/src/setup'
+import lock from '../packages/cli/src/skill-lock.json' with { type: 'json' }
+
+vi.mock(import('node:fs/promises'), async (original) => {
+  const fs = await original()
+  return {
+    ...fs,
+    rename: vi.fn(fs.rename),
+  }
+})
 
 let root: string
 let target: string
@@ -92,4 +102,113 @@ it('does not load unverified instructions or scripts from a local source', async
   await expect(setupSkill(root, source)).rejects.toThrow('校验失败')
   expect(network).not.toHaveBeenCalled()
   expect(await readdir(join(root, '.agents', 'skills'))).toEqual([])
+})
+
+async function relocated() {
+  const next = join(root, '新位置 #1')
+  await cp('packages/cli/skill', join(root, 'skill'), { recursive: true })
+  await setupSkill(root)
+  for (const name of ['skill', 'bin', 'dist'])
+    await cp(join(root, name), join(next, name), { recursive: true })
+  return next
+}
+
+it('recognizes an older snapshot at the same path only when all files match one revision', async ({ onTestFinished }) => {
+  await cp('packages/cli/skill', join(root, 'skill'), { recursive: true })
+  await setupSkill(root)
+  const name = 'references/local-cli.md'
+  const other = 'references/local-mcp.md'
+  const old = 'previous official documentation'
+  const digest = createHash('sha256').update(old).digest('hex')
+  const revision = 'a'.repeat(40)
+  lock.previous.push({
+    revision,
+    files: { ...lock.files, [name]: digest, [other]: digest },
+  })
+  onTestFinished(() => {
+    lock.previous.pop()
+  })
+  await writeFile(join(target, name), old)
+  await expect(setupSkill(root, undefined, true)).rejects.toThrow('备份')
+  await writeFile(join(target, other), old)
+  await expect(setupSkill(root)).rejects.toThrow('--upgrade')
+  const result = await setupSkill(root, undefined, true)
+  if (result.status !== 'upgraded')
+    throw new Error('Expected an upgrade')
+  expect(result.previous.revision).toBe(revision)
+  expect(await readFile(join(result.backup, name), 'utf8')).toBe(old)
+  expect((await setupSkill(root)).status).toBe('ready')
+})
+
+it('requires an explicit upgrade, backs up the old launcher and works without the old CLI', async () => {
+  const next = await relocated()
+  const launcher = 'scripts/runwove.mjs'
+  const old = await readFile(join(target, launcher), 'utf8')
+  await rm(join(root, 'bin'), { recursive: true })
+  await expect(setupSkill(next)).rejects.toThrow('--upgrade')
+  expect(await readFile(join(target, launcher), 'utf8')).toBe(old)
+  const result = await setupSkill(next, undefined, true)
+  if (result.status !== 'upgraded')
+    throw new Error('Expected an upgrade')
+  expect(result.previous.cli).toBe(join(root, 'bin/runwove.mjs'))
+  expect(result.backup).toContain(join(root, '.agents', '.runwove-backup-'))
+  expect(await readFile(join(result.backup, launcher), 'utf8')).toBe(old)
+  expect(await readFile(join(target, launcher), 'utf8')).not.toBe(old)
+  expect((await setupSkill(next, undefined, true)).status).toBe('ready')
+  expect(await readdir(join(root, '.agents'))).toHaveLength(2)
+  expect(network).not.toHaveBeenCalled()
+})
+
+it.each([
+  'SKILL.md',
+  'references/extra.md',
+  'scripts/runwove.mjs',
+  'extra',
+])('never upgrades an installation with a local edit to %s', async (file) => {
+  const next = await relocated()
+  await writeFile(join(target, file), 'user content')
+  await expect(setupSkill(next, undefined, true)).rejects.toThrow('备份')
+  expect(await readFile(join(target, file), 'utf8')).toBe('user content')
+  expect(await readdir(join(root, '.agents'))).toEqual(['skills'])
+})
+
+it('refuses a linked launcher even if the script has the expected content', async () => {
+  const next = await relocated()
+  const path = join(target, 'scripts/runwove.mjs')
+  const other = join(root, 'shared')
+  await rename(path, other)
+  await symlink(other, path)
+  await expect(setupSkill(next, undefined, true)).rejects.toThrow('备份')
+  expect(await readFile(path)).toEqual(await readFile(other))
+})
+
+it('verifies the replacement before moving the current installation', async () => {
+  const next = await relocated()
+  await writeFile(join(next, 'skill/SKILL.md'), 'bad update')
+  await expect(setupSkill(next, undefined, true)).rejects.toThrow('校验失败')
+  expect((await setupSkill(root)).status).toBe('ready')
+  expect(await readdir(join(root, '.agents'))).toEqual(['skills'])
+})
+
+it('restores the old skill when the final rename fails', async () => {
+  const next = await relocated()
+  const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  vi.mocked(rename).mockImplementationOnce(fs.rename).mockRejectedValueOnce(new Error('busy'))
+  await expect(setupSkill(next, undefined, true)).rejects.toThrow('已恢复原技能')
+  expect((await setupSkill(root)).status).toBe('ready')
+  expect(await readdir(join(root, '.agents'))).toEqual(['skills'])
+})
+
+it('keeps both directories if another install takes the target during an upgrade', async () => {
+  const next = await relocated()
+  const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+  vi.mocked(rename).mockImplementationOnce(async (from, to) => {
+    await fs.rename(from, to)
+    await mkdir(target)
+    await writeFile(join(target, 'custom.md'), 'concurrent edit')
+  })
+  await expect(setupSkill(next, undefined, true)).rejects.toThrow('手动恢复')
+  expect(await readFile(join(target, 'custom.md'), 'utf8')).toBe('concurrent edit')
+  const folder = (await readdir(join(root, '.agents'))).find(name => name.startsWith('.runwove-backup-'))
+  expect(await readFile(join(root, '.agents', folder!, 'runwove/SKILL.md'))).toEqual(await readFile('packages/cli/skill/SKILL.md'))
 })

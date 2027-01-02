@@ -36,7 +36,13 @@ pnpm dev --version
 
 源码构建后可用 `pnpm dev setup` 为当前用户安装 Skill。CLI 随包提供 [runwove/skills](https://github.com/runwove/skills) 的三份 Markdown，按[固定提交与文件摘要](packages/cli/src/skill-lock.json) 离线校验并安装。已有匹配的本地目录时也可用 `pnpm dev setup --source ../skills/skills/runwove`。只使用 CLI 或已有 MCP 时可跳过。
 
-安装目标为 [Codex](https://developers.openai.com/codex/skills/) 与 [OpenCode](https://opencode.ai/docs/skills/) 支持的 `~/.agents/skills/runwove`。它包含本机启动脚本，按绝对路径调用当前安装的 CLI，不依赖会话工作目录，不改 MCP。重复执行会核对现有文件，遇到不同内容时停止。升级或搬迁时请先把旧技能移出技能目录备份，再从新位置安装。请使用稳定的安装目录，临时 dlx 缓存可能被清理。
+安装目标为 [Codex](https://developers.openai.com/codex/skills/) 与 [OpenCode](https://opencode.ai/docs/skills/) 支持的 `~/.agents/skills/runwove`。它包含本机启动脚本，按绝对路径调用当前安装的 CLI，不依赖会话工作目录，不改 MCP。请使用稳定的安装目录，临时 dlx 缓存可能被清理。
+
+**更新入口技能或换 CLI 目录**时，从新位置执行 `runwove setup`。已匹配时返回 `ready`，遇到其他版本或位置时停止。新版提示可升级后，确认要切换再执行 `runwove setup --upgrade`，然后在工作台新开会话。源码构建后用 `pnpm dev setup --upgrade`，预览目录用 `pnpm exec runwove setup --upgrade`。npm 首发版 `0.0.1` 本身没有此选项，新代码可以识别它安装的 Skill。
+
+- 只迁移文档摘要、目录结构和启动脚本格式匹配的官方安装。发现自行修改的文件、额外内容或链接时停止，请手动移出旧目录并保留备份。
+- 更新成功返回 `upgraded` 和原目录的备份位置 `~/.agents/.runwove-backup-*/runwove`。不删除旧版 CLI，也不修改工作流和项目。备份只含技能和启动脚本，恢复前确认旧 CLI 路径仍可用。
+- 切换失败时尝试恢复旧技能。若有其他程序写入目标目录，先核对提示中的备份和现有目录。若进程意外中断且技能目录缺失，在上述备份位置查找原技能。恢复时将备份中的 `runwove` 目录移回空缺的 `~/.agents/skills/runwove`。
 
 在工作台启用 Runwove，试试「用内置视频示例创建咖啡的一天项目，关闭配音，先写稿给我审阅」。Skill 用 `install builtin:video-production --json` 预览随 CLI 提供的示例，用户核对计划后才安装。项目可按名称找回，聊天记录由各宿主管理。
 

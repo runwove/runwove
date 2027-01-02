@@ -8,7 +8,9 @@
 pnpm dlx runwove
 ```
 
-使用稳定安装的 CLI 时，执行 `runwove setup` 可为当前用户安装官方入口技能。它离线校验 CLI 自带的三份 Markdown，写入 `~/.agents/skills/runwove`，在该目录生成指向本机 CLI 的启动脚本。也可用 `--source <技能目录>` 提供对应的本地副本。旧版或已改动的同名技能需要先移出备份。请保留 CLI 安装位置，避免依赖临时 dlx 缓存。
+使用稳定安装的 CLI 时，执行 `runwove setup` 可为当前用户安装官方入口技能。它离线校验 CLI 自带的三份 Markdown，写入 `~/.agents/skills/runwove`，在该目录生成指向本机 CLI 的启动脚本。也可用 `--source <技能目录>` 提供对应的本地副本。请保留 CLI 安装位置，避免依赖临时 dlx 缓存。
+
+CLI 升级或搬迁后，从新位置再次执行 `runwove setup`。若提示可升级，确认后执行 `runwove setup --upgrade`。成功后保留原技能备份，重开工作台会话即可。备份只包含入口技能和启动脚本。发现本地修改、额外文件、链接或未知版本时停止，请自行移出备份。
 
 可以让工作台从内置视频示例开始。用 `runwove install builtin:video-production --json` 预览，确认后在同一命令附加 `--allow <planId>`。
 
