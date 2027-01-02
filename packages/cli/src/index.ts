@@ -17,7 +17,7 @@ const help = `Runwove · 本地工作流
   runwove install <目录或 ZIP>          预览安装，确认后附加 --allow 计划ID
   runwove login <注册中心来源>         在浏览器核对本次登录
   runwove whoami | logout             查看或撤销当前工作台登录
-  runwove publish <源目录>             预览提交到注册中心的工作流，确认后附加 --allow 计划ID
+  runwove publish <源目录> [--compare]  本机预览，--compare 联网对比本人最高稳定版，确认后附加 --allow 计划ID
   runwove submissions [分页偏移]       列出当前作者的提交、审核进度和分发统计
   runwove submission <版本链接>        查看本人固定版本的审核反馈和分发统计
   runwove subscribe <版本链接>         预览固定版本订阅，确认后附加 --allow 计划ID
@@ -141,6 +141,7 @@ async function main() {
       'json': { type: 'boolean' },
       'port': { type: 'string' },
       'check': { type: 'boolean' },
+      'compare': { type: 'boolean' },
       'once': { type: 'boolean' },
       'no-open': { type: 'boolean' },
       'name': { type: 'string' },
@@ -184,6 +185,8 @@ async function main() {
   }
   if (values.match && (command !== 'subscriptions' || values.match.length !== 1))
     throw new Error('--match 仅用于 subscriptions，且只能指定一次')
+  if (values.compare && command !== 'publish')
+    throw new Error('--compare 仅用于 publish')
   if (values.revoked && command !== 'subscriptions' && command !== 'unsubscribe')
     throw new Error('--revoked 仅用于 subscriptions 和 unsubscribe')
   if (command === 'restore') {
@@ -471,13 +474,13 @@ async function main() {
     return print(await registry[command](positionals[1]))
   }
   if (command === 'publish' || command === 'subscribe' || command === 'unsubscribe' || (command === 'install' && source.startsWith('cloud:'))) {
-    if (positionals.length !== 2 || Object.keys(values).some(key => key !== 'json' && key !== 'allow' && key !== 'revoked'))
+    if (positionals.length !== 2 || Object.keys(values).some(key => key !== 'json' && key !== 'allow' && key !== 'revoked' && key !== 'compare'))
       throw new Error('注册中心命令参数无效，请使用 runwove --help 查看用法')
     const registry = await import('./registry')
     if (values.revoked)
       return print(await registry.removeRevoked(source, values.allow))
     if (command === 'publish')
-      return print(await registry.publish(source, values.allow))
+      return print(await registry.publish(source, values.allow, values.compare))
     return print(await registry.accessRelease(command, source, values.allow))
   }
   const project = values.project ?? '.'

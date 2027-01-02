@@ -6,7 +6,7 @@ import { lstat, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import process from 'node:process'
-import { checkPackage, installWorkflow, loadWorkflow, packWorkflow, prepareWorkflow, validOrigin } from '@runwove/runtime-local'
+import { comparePublication, inspectPublication, installWorkflow, packWorkflow, prepareWorkflow, validOrigin } from '@runwove/runtime-local'
 
 import { savedSession } from './login'
 
@@ -164,14 +164,35 @@ export async function whoami() {
   return { origin: api.origin, handle, role }
 }
 
-export async function publish(source: string, allow?: string) {
+async function publicationDiff(api: Awaited<ReturnType<typeof client>>, draft: Awaited<ReturnType<typeof inspectPublication>>) {
+  const { name, author } = draft.manifest
+  const result = await api.json(`submissions/baseline?name=${encodeURIComponent(name)}`)
+  if (result?.author !== author || result.name !== name)
+    throw new Error('未能核对作者或工作流，请检查登录账号和注册中心版本')
+  const base = result.base
+  if (base === null)
+    return null
+  try {
+    if (!validPin(base))
+      throw new Error('invalid pin')
+    return {
+      from: { id: base.id, version: base.version, digest: base.digest },
+      ...comparePublication(draft, base),
+    }
+  }
+  catch {
+    throw new Error('注册中心返回的对照版本无效，请核对版本与文件摘要')
+  }
+}
+
+export async function publish(source: string, allow?: string, compareStable = false) {
   const api = await client()
-  const report = await checkPackage(source)
+  const draft = await inspectPublication(source)
+  const { report, manifest, locked } = draft
   if (!report.ready)
     throw new Error('请先运行 pack --check 并处理阻塞项')
   if (report.files.length > 128 || report.bytes > 4 * 1024 * 1024)
     throw new Error('工作流超过注册中心限制')
-  const { manifest } = await loadWorkflow(source)
   const { name, version, title, description, author, license, permissions } = manifest
   if (!author?.trim() || !version || !license?.trim() || !title?.trim() || !description?.trim())
     throw new Error('提交审核前请填写 author、version、license、title 和 description')
@@ -185,15 +206,28 @@ export async function publish(source: string, allow?: string) {
     author,
     license,
     permissions,
+    environment: manifest.environment,
+    packages: locked,
+    capabilities: manifest.requires?.capabilities,
+    tools: manifest.tools,
     files: report.files,
     bytes: report.bytes,
     digest: report.digest,
+    comparison: compareStable
+      ? await publicationDiff(api, draft)
+      : undefined,
   }
   const planId = api.confirm(plan, allow)
   if (!allow)
     return { ...plan, planId }
 
   return temporary(async (path) => {
+    // The comparison endpoint already authenticates an author and echoes their handle.
+    if (!compareStable) {
+      const account = await api.json('me')
+      if (account?.role !== 'author' || account.handle !== author)
+        throw new Error('请使用与清单 author 一致的作者账号，未上传工作流')
+    }
     await packWorkflow(source, path, plan.digest)
     const body = await readFile(path)
     if (body.length > maxZip)

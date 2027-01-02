@@ -12,6 +12,7 @@ import { extractZip, snapshot } from './archive'
 import { diagnose, resolveValues } from './doctor'
 import { installationRef, namespace, readSource, retainedSource } from './origin'
 import { openProject, projectRun } from './project'
+import { permissions } from './publication'
 import { fileInfo, loadWorkflow, localFile, readManifest, relativePath } from './workflow'
 
 export function localHome() {
@@ -248,18 +249,6 @@ export async function inspectInstalled(ref: string) {
       ...stages.keys(),
     ],
   }
-}
-
-function permissions(manifest: HostManifest) {
-  const p = manifest.permissions
-  const entries = {
-    read: p?.filesystem?.read,
-    write: p?.filesystem?.write,
-    capabilities: p?.capabilities,
-    tools: p?.tools,
-    providers: p?.providers,
-  }
-  return Object.entries(entries).flatMap(([type, names]) => (names ?? []).map(name => `${type}:${name}`)).sort()
 }
 
 async function compareInstalled(pin: Installation, manifest: HostManifest) {

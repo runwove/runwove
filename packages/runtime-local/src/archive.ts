@@ -103,7 +103,7 @@ export async function extractZip(source: string, root: string) {
 }
 
 // Hash normalized paths and file contents, independent of archive order and timestamps.
-export async function snapshot(workflow: Workflow, destination?: string, findings?: PackageFinding[]) {
+export async function snapshot(workflow: Workflow, destination?: string, findings?: PackageFinding[], hashes?: string[]) {
   const files = await packageFiles(workflow)
   const skills = findings && new Set(Object.values(workflow.manifest.skills ?? {}).map(relativePath))
   const digest = createHash('sha256')
@@ -132,7 +132,9 @@ export async function snapshot(workflow: Workflow, destination?: string, finding
       for await (const _ of chunks()) { /* Hash without buffering files. */ }
     }
     inspection?.end()
-    digest.update(path).update('\0').update(hash.digest())
+    const bytesHash = hash.digest()
+    hashes?.push(bytesHash.toString('hex'))
+    digest.update(path).update('\0').update(bytesHash)
   }
   return {
     files,
@@ -158,19 +160,21 @@ export async function writeZip(archive: string, files: { path: string, source: s
   await finished
 }
 
-async function preflight(source: string, bundle?: string) {
+async function preflight(source: string, bundle?: string, hashes?: string[]) {
   const workflow = await loadWorkflow(source)
   const findings: PackageFinding[] = []
-  const summary = await snapshot(workflow, bundle, findings)
+  const summary = await snapshot(workflow, bundle, findings, hashes)
   const checked = bundle
     ? await loadWorkflow(bundle)
     : workflow
   if (!isDeepStrictEqual(checked.manifest, workflow.manifest))
     throw new Error('清单已变化，请重新检查')
   const packages = checked.manifest.dependencies?.packages
+  let locked
   if (packages) {
     try {
-      await dependencyInputs(checked)
+      const { manager, modules } = await dependencyInputs(checked)
+      locked = { ...packages, manager, modules }
     }
     catch {
       findings.push({
@@ -180,11 +184,21 @@ async function preflight(source: string, bundle?: string) {
       })
     }
   }
-  return { ...summary, ready: !findings.length, findings }
+  return {
+    report: { ...summary, ready: !findings.length, findings },
+    manifest: checked.manifest,
+    locked,
+  }
 }
 
-export function checkPackage(source: string) {
-  return preflight(source)
+export async function checkPackage(source: string) {
+  return (await preflight(source)).report
+}
+
+export async function inspectPublication(source: string) {
+  const fileHashes: string[] = []
+  const result = await preflight(source, undefined, fileHashes)
+  return { ...result, fileHashes }
 }
 
 export async function packWorkflow(source: string, output: string, expectedDigest?: string) {
@@ -192,7 +206,7 @@ export async function packWorkflow(source: string, output: string, expectedDiges
   const temp = await mkdtemp(join(dirname(path), '.runwove-'))
   try {
     const bundle = join(temp, 'files')
-    const { ready, findings, ...summary } = await preflight(source, bundle)
+    const { ready, findings, ...summary } = (await preflight(source, bundle)).report
     if (!ready) {
       throw new Error(findings.map(f => `${f.path}${f.line
         ? `:${f.line}`

@@ -1,9 +1,9 @@
 import { Buffer } from 'node:buffer'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, cp, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { initWorkflow, listWorkflows, loadWorkflow } from '@runwove/runtime-local'
+import { initWorkflow, inspectPublication, listWorkflows, loadWorkflow } from '@runwove/runtime-local'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { accessRelease, compare, publish, submission, submissions, subscriptions, updates } from '../packages/cli/src/registry'
 
@@ -50,6 +50,126 @@ it('stops before upload on missing metadata, changed source or changed identity'
   expect(send).not.toHaveBeenCalled()
 })
 
+it('shows locked modules offline and checks the author before sending any ZIP', async () => {
+  const dir = join(root, 'deps')
+  await cp('test/fixtures/registry', dir, { recursive: true })
+  await appendFile(join(dir, 'runwove.yaml'), '\nauthor: alice\nlicense: MIT\ntitle: Test\ndescription: Test\n')
+  const send = vi.fn()
+  vi.stubGlobal('fetch', send)
+  const plan = await publish(dir)
+  if (!('planId' in plan))
+    throw new Error('missing plan')
+  expect(plan.packages).toMatchObject({
+    stage: 'render',
+    lockfile: 'pnpm-lock.yaml',
+    modules: ['is-number@6.0.0', 'is-odd@3.0.1'],
+  })
+  expect(send).not.toHaveBeenCalled()
+  for (const account of [
+    { role: 'author', handle: 'bob' },
+    { role: 'reader', handle: 'alice' },
+  ]) {
+    send.mockResolvedValueOnce(Response.json(account))
+    await expect(publish(dir, plan.planId)).rejects.toThrow('未上传')
+  }
+  expect(send).toHaveBeenCalledTimes(2)
+  for (const [url, options] of send.mock.calls) {
+    expect(url).toBe(`${origin}/v1/me`)
+    expect(options).toMatchObject({ method: 'GET', body: undefined })
+  }
+})
+
+it('compares locally and binds approval to the checked stable release', async () => {
+  await appendFile(join(source, 'runwove.yaml'), 'author: alice\nlicense: MIT\n')
+  const { manifest, report, fileHashes } = await inspectPublication(source)
+  const base = {
+    id,
+    version: manifest.version,
+    digest: report.digest,
+    manifest,
+    files: report.files,
+    fileHashes,
+  }
+  const target = { author: 'alice', name: manifest.name }
+  const send = vi.fn()
+  vi.stubGlobal('fetch', send)
+  await writeFile(join(source, 'runwove.yaml'), JSON.stringify({
+    ...manifest,
+    version: '0.2.0',
+    license: 'ISC',
+    permissions: {
+      filesystem: {
+        read: ['user-selected'],
+      },
+    },
+  }))
+  await writeFile(join(source, 'README.md'), 'private draft')
+  send.mockResolvedValueOnce(Response.json({ ...target, base }))
+  const plan = await publish(source, undefined, true)
+  if (!('planId' in plan))
+    throw new Error('missing plan')
+  expect(plan.comparison).toEqual({
+    from: { id, version: '0.1.0', digest: report.digest },
+    changedSections: ['license'],
+    permissions: {
+      added: ['read:user-selected'],
+      removed: ['read:project', 'write:project'],
+    },
+    files: {
+      added: ['README.md'],
+      removed: [],
+      modified: ['runwove.yaml'],
+      unknown: [],
+    },
+  })
+  await expect(publish(source, plan.planId)).rejects.toThrow('重新预览')
+  send.mockResolvedValueOnce(Response.json({ ...target, base: null }))
+  await expect(publish(source, plan.planId, true)).rejects.toThrow('重新预览')
+  send.mockResolvedValueOnce(Response.json({
+    ...target,
+    base: { ...base, fileHashes: null },
+  }))
+  expect(await publish(source, undefined, true)).toHaveProperty('comparison.files.unknown', report.files)
+  for (const change of [
+    { author: 'bob' },
+    { name: 'other' },
+    {
+      base: {
+        ...base,
+        digest: '0'.repeat(64),
+      },
+    },
+    {
+      base: { ...base, fileHashes: [] },
+    },
+    {
+      base: {
+        ...base,
+        manifest: { ...manifest, author: 'bob' },
+      },
+    },
+    {
+      base: {
+        ...base,
+        files: ['../unsafe', 'runwove.yaml'],
+        fileHashes: null,
+      },
+    },
+  ]) {
+    send.mockResolvedValueOnce(Response.json({
+      ...target,
+      base,
+      ...change,
+    }))
+    await expect(publish(source, undefined, true)).rejects.toThrow(/核对|对照版本无效/)
+  }
+  for (const [url, options] of send.mock.calls) {
+    expect(url).toBe(`${origin}/v1/submissions/baseline?name=article`)
+    expect(options).toMatchObject({ method: 'GET', body: undefined })
+    expect(JSON.stringify(options)).not.toContain(root)
+  }
+})
+
 it('keeps credentials bound to the configured service', async () => {
   const send = vi.fn()
   vi.stubGlobal('fetch', send)
@@ -86,6 +206,8 @@ it('checks archive bytes and content, then asks for separate install approval', 
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     expect(init.redirect).toBe('error')
     expect(new Headers(init.headers).get('Authorization')).toBe(`Bearer ${token}`)
+    if (url === `${origin}/v1/me`)
+      return Response.json({ role: 'author', handle: 'alice' })
     if (url === `${origin}/v1/submissions`) {
       expect(new Headers(init.headers).get('X-Runwove-Digest')).toBe(plan.digest)
       bytes = Buffer.from(init.body as Uint8Array)
@@ -357,13 +479,15 @@ it('reads author submissions without sending files or accepting other origins or
 
 it('explains immutable publication conflicts without relaying server messages or retrying', async () => {
   await appendFile(join(source, 'runwove.yaml'), 'author: alice\nlicense: MIT\n')
-  const send = vi.fn().mockResolvedValueOnce(Response.json({ error: 'immutable_version', message: token }, { status: 409 }))
+  const send = vi.fn()
+    .mockResolvedValueOnce(Response.json({ role: 'author', handle: 'alice' }))
+    .mockResolvedValueOnce(Response.json({ error: 'immutable_version', message: token }, { status: 409 }))
   vi.stubGlobal('fetch', send)
   const plan = await publish(source)
   if (!('planId' in plan))
     throw new Error('missing plan')
   await expect(publish(source, plan.planId)).rejects.toThrow(/submissions.*新版本号/)
-  expect(send).toHaveBeenCalledOnce()
+  expect(send).toHaveBeenCalledTimes(2)
 })
 
 it('ties cancellation to one login and subscription and rejects stale confirmations', async () => {

@@ -97,27 +97,33 @@ function parseYaml(source: string, file: string): unknown {
     const column = prefix.length - prefix.lastIndexOf('\n')
     invalid(`YAML ${issue.code} 第 ${line} 行，第 ${column} 列`)
   }
-  const data: unknown = doc.toJS({ maxAliasCount: 0 })
+  return doc.toJS({ maxAliasCount: 0 }) as unknown
+}
+
+function checkStructure(data: unknown, file: string) {
   const stack = [
     { value: data, depth: 0 },
   ]
   while (stack.length) {
     const { value, depth } = stack.pop()!
     if (depth > 24)
-      invalid('嵌套层数过多')
+      throw new Error(`${file}: 嵌套层数过多`)
     if (value && typeof value === 'object') {
       for (const [key, child] of Object.entries(value)) {
         if (['__proto__', 'constructor', 'prototype'].includes(key))
-          invalid(`保留名称 ${key}`)
+          throw new Error(`${file}: 保留名称 ${key}`)
         stack.push({ value: child, depth: depth + 1 })
       }
     }
   }
-  return data
 }
 
 export function parseManifest(source: string): HostManifest {
-  const data = parseYaml(source, 'runwove.yaml')
+  return validateManifest(parseYaml(source, 'runwove.yaml'))
+}
+
+export function validateManifest(data: unknown): HostManifest {
+  checkStructure(data, 'runwove.yaml')
   if (!validate(data)) {
     const e = validate.errors![0]!
     fail(e.instancePath || '/', `${e.message} ${e.params.additionalProperty ?? e.params.missingProperty ?? ''}`.trim())
@@ -155,6 +161,7 @@ export function parseManifest(source: string): HostManifest {
 
 export function parseView(source: string, file: string, manifest: HostManifest): View {
   const data = parseYaml(source, file)
+  checkStructure(data, file)
   if (!validateView(data))
     throw new Error(`${file}: 界面结构无效 ${validateView.errors![0]!.instancePath}`)
   const fields = new Set<string>()
