@@ -1,7 +1,7 @@
 {
   "name": "@runwove/runtime-local",
   "type": "module",
-  "version": "0.1.0-beta.0",
+  "version": "0.1.0-beta.1",
   "description": "Local workflow packages, project state, approvals and artifacts for Runwove",
   "author": "Runwove contributors",
   "license": "MIT",

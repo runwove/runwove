@@ -1,7 +1,7 @@
 {
   "name": "@runwove/schema",
   "type": "module",
-  "version": "0.1.0-beta.0",
+  "version": "0.1.0-beta.1",
   "description": "Manifest validation and types for Runwove host workflows",
   "author": "Runwove contributors",
   "license": "MIT",
