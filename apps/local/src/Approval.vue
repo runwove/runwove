@@ -80,6 +80,9 @@ async function decide(approve: boolean, activated = false) {
         <p v-if="info.kind !== 'bind'">
           {{ info.project }} · {{ info.workflow.name }}@{{ info.workflow.version }}
         </p>
+        <p v-if="info.kind !== 'bind' && info.workflow.registry">
+          @{{ info.workflow.registry.author }} · {{ info.workflow.registry.origin }}
+        </p>
         <small><bdi>{{ info.root }}</bdi> · 修订 {{ info.revision }}</small>
       </div>
       <SpeechReceipt v-if="info.kind === 'reconcile'" :receipt="info.plan" :busy="busy" cancellable @cancel="decide(false)" @confirm="decide(true)" />

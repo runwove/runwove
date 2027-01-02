@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import process from 'node:process'
 import { setTimeout as delay } from 'node:timers/promises'
-import { localHome } from '@runwove/runtime-local'
+import { localHome, validOrigin } from '@runwove/runtime-local'
 
 const secretPattern = /^[0-9a-f]{64}$/
 const storageError = '系统凭据存储不可用，请检查密钥服务。不会将登录凭证写入文件。'
@@ -12,16 +12,6 @@ interface Session {
   handle: string
   expires: number
   connection: string
-}
-
-export function validOrigin(origin: string) {
-  try {
-    const url = new URL(origin)
-    return url.origin === origin && (url.protocol === 'https:' || (url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname)))
-  }
-  catch {
-    return false
-  }
 }
 
 async function vault() {

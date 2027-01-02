@@ -31,6 +31,7 @@ const help = `Runwove · 本地工作流
   runwove provider reconcile           核对未决试音，不重发，需 --project --revision --request
   runwove provider list                查看本机服务连接和凭据可用状态
   runwove list [标题或名称@版本]        列出本机工作流，可按标题、名称或名称@版本精确查找
+  同名时用 list --json 返回的 ref 替代名称@版本，保留 local: 前缀。
   runwove inspect <local:名称@版本>     校验已安装包并查看清单、阶段和摘要
   runwove pack <目录> --check          检查待打包文件，显示清单与摘要
   runwove pack <目录> --output <文件>   打包工作流 ZIP，可加 --allow <摘要> 锁定已检查内容
@@ -534,6 +535,7 @@ async function main() {
         const label = [p.title, p.author].filter(Boolean).map(s => JSON.stringify(s)).join(' · ')
         return [
           `${p.name}@${p.version}`,
+          p.registry?.origin,
           p.digest.slice(0, 12),
           p.unreadable ? '清单无法读取' : label,
         ].filter(Boolean).join('  ')

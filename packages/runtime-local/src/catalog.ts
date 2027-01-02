@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { eq, or } from 'drizzle-orm'
 import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { drizzle } from 'drizzle-orm/sqlite-proxy'
+import { installationRef } from './origin'
 import { openProject, readRun } from './project'
 import { localHome } from './registry'
 
@@ -65,7 +66,7 @@ export async function indexProject(path: string) {
   return rememberProject(ctx, (await readRun(ctx))?.workflow.digest)
 }
 
-export async function listProjects(filter: { name?: string, digest?: string, parent?: string } = {}) {
+export async function listProjects(filter: { name?: string, digest?: string, parent?: string, ref?: string } = {}) {
   const where = filter.digest
     ? eq(projects.digest, filter.digest)
     : filter.name
@@ -78,6 +79,11 @@ export async function listProjects(filter: { name?: string, digest?: string, par
       continue
     const project = await openProject(row.root).catch(() => undefined)
     const available = project?.projectId === row.projectId && project.root === row.root
+    if (filter.ref && available && project) {
+      const run = await readRun(project)
+      if (run && installationRef(run.workflow) !== filter.ref)
+        continue
+    }
     matches.push({ ...row, available })
   }
   return matches

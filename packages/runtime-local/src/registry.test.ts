@@ -70,7 +70,12 @@ it('keeps every exact title match distinct and verifies only the selected packag
     const plan = await prepareWorkflow(source)
     expect(plan.title).toBe('视频制作')
     await installWorkflow(source, plan.planId)
-    return { ...plan.workflow, title: plan.title, author }
+    return {
+      ...plan.workflow,
+      ref: plan.ref,
+      title: plan.title,
+      author,
+    }
   }
   const first = await add('clips', '甲')
   const second = await add('shorts', '乙')

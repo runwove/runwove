@@ -14,7 +14,7 @@ CLI 升级或搬迁后，从新位置再次执行 `runwove setup`。若提示可
 
 可以让工作台从内置视频示例开始。用 `runwove install builtin:video-production --json` 预览，确认后在同一命令附加 `--allow <planId>`。
 
-安装后，工作台可用 `runwove list 视频制作 --json` 按标题、包名或名称加版本精确查找。多个结果时先选择，再用 `runwove inspect local:video-production@1.2.0 --json` 核对清单、阶段与摘要。版本以查询结果为准。启动新运行时给 `run` 附加 `--digest <完整摘要>` 可防止误用替换后的包。已有项目用 `project list` 和 `status --verify` 继续。
+安装后，工作台可用 `runwove list 视频制作 --json` 按标题、包名或名称加版本精确查找。多个结果时展示安装来源、作者、版本和摘要供用户选择。使用查找结果的完整 `ref` 运行 `runwove inspect local:<ref> --json` 核对清单、阶段与摘要。版本以查询结果为准。启动新运行时给 `run` 附加 `--digest <完整摘要>` 可防止误用替换后的包。已有项目用 `project list` 和 `status --verify` 继续。
 
 无参数启动默认打开「服务连接」。在「工作流」可导入示例和本地 ZIP。工作台通过 `status --json` 查询进度，需要表单或媒体预览时调用 `view <ID> --project <目录> --json`，提交或取消后回到同一会话。普通操作无需打开网页。
 

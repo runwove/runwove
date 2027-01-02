@@ -20,6 +20,9 @@ const tool = computed(() => 'offer' in props.plan
     </div>
     <strong v-else>{{ plan.project }} · {{ plan.workflow.name }}@{{ plan.workflow.version }}</strong>
     <dl>
+      <template v-if="'offer' in plan && plan.workflow.registry">
+        <dt>工作流来源</dt><dd>@{{ plan.workflow.registry.author }} · {{ plan.workflow.registry.origin }}</dd>
+      </template>
       <dt>服务</dt><dd>MiniMax · {{ tool.model }}</dd>
       <dt>连接</dt><dd>{{ tool.connection }}</dd>
       <dt>接收方</dt><dd>{{ 'offer' in plan ? plan.destination : plan.quote.destination }}</dd>

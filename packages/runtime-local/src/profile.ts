@@ -8,6 +8,7 @@ import process from 'node:process'
 import lockfile from 'proper-lockfile'
 import { pinTool, sameBinding } from './capabilities'
 import { minimaxOffer } from './minimax'
+import { namespace } from './origin'
 import { atomicWrite } from './project'
 import { localHome } from './registry'
 import { fileInfo, localFile } from './workflow'
@@ -175,6 +176,11 @@ export function scope(ctx: Project, run: Run, alias: string) {
     run.workflow.name,
     run.workflow.version,
     run.workflow.digest,
+    ...run.workflow.registry
+      ? [
+          namespace(run.workflow.registry),
+        ]
+      : [],
     alias,
   ])
 }

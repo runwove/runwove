@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import lockfile from 'proper-lockfile'
+import { namespace } from './origin'
 import { atomicWrite, openProject, readRun } from './project'
 import { localHome } from './registry'
 import { fileInfo, localFile } from './workflow'
@@ -41,7 +42,7 @@ async function location(ctx: Project, { scope, group }: MemoryOptions) {
       const run = await readRun(ctx)
       if (!run || !/^[a-z0-9][\w.-]{0,79}$/.test(run.workflow.name))
         throw new Error('请先绑定本地工作流')
-      return join(base, `local-${run.workflow.name}`)
+      return join(base, `${namespace(run.workflow.registry)}-${run.workflow.name}`)
     }
     default: throw new Error('未知记忆范围')
   }

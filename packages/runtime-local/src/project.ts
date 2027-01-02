@@ -16,6 +16,10 @@ const installation = T.Object({
   name: T.String(),
   version: T.String(),
   digest,
+  registry: T.Optional(T.Object({
+    origin: T.String(),
+    author: T.String(),
+  }, { additionalProperties: false })),
 })
 const project = T.Object({
   schemaVersion: T.Literal(1),

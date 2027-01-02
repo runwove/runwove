@@ -12,6 +12,7 @@ import { pinTool, projectCapability, sameBinding } from './capabilities'
 import { bundle, planArchive } from './delivery'
 import { trackProject } from './discovery'
 import { diagnose, resolveValues } from './doctor'
+import { installationRef } from './origin'
 import { providerAccess, speechRequirements } from './profile'
 import { mutate, openProject, projectRun } from './project'
 import { openInstalled } from './registry'
@@ -79,6 +80,7 @@ async function describe(ctx: Project, run: Run, workflow: Workflow, verify: bool
     projectId: ctx.projectId,
     runId: run.runId,
     workflow: run.workflow,
+    workflowRef: installationRef(run.workflow),
     requestId: run.requestId,
     revision: run.revision,
     stageId: run.stage,
@@ -115,22 +117,23 @@ async function describe(ctx: Project, run: Run, workflow: Workflow, verify: bool
 }
 
 export async function startRun(project: string, workflow: Installation, options: Options = {}, access?: ToolAccess) {
-  return startVerifiedRun(project, workflow, await openInstalled(workflow), options, access)
+  return startVerifiedRun(project, await openInstalled(workflow), options, access)
 }
 
 // Only called with an immutable package verified by openInstalled in the same operation.
-export async function startVerifiedRun(project: string, workflow: Installation, loaded: Workflow, options: Options, access?: ToolAccess) {
+export async function startVerifiedRun(project: string, loaded: Workflow & { installation: Installation }, options: Options, access?: ToolAccess) {
+  const workflow = loaded.installation
   const ctx = await openProject(project)
   const run = await mutate(ctx, async (previous) => {
     if (previous && !ended(previous))
       throw new Error('项目已有未结束的运行，请先恢复或取消')
-    if (previous && previous.workflow.digest !== workflow.digest)
+    if (previous && (previous.workflow.digest !== workflow.digest || installationRef(previous.workflow) !== installationRef(workflow)))
       throw new Error('工作流版本与项目绑定不一致')
     return {
       schemaVersion: 1,
       projectId: ctx.projectId,
       runId: randomUUID(),
-      workflow: { name: workflow.name, version: workflow.version, digest: workflow.digest },
+      workflow,
       requestId: randomUUID(),
       revision: 1,
       status: 'active',

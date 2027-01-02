@@ -7,7 +7,7 @@ import { artifactImpact, createLocalRun, diagnose, findInstalled, inspectInstall
 import { z } from 'zod'
 
 const id = z.string().regex(/^[a-z][\w-]{0,79}$/i)
-const ref = z.string().min(1).max(256).describe('已安装工作流的名称@版本')
+const ref = z.string().min(1).max(512).describe('优先传 workflow_search 返回的完整 ref，同名时必须包含来源')
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const project = {
   projectId: z.uuid(),
@@ -90,7 +90,7 @@ export async function createLocalServer(options: LocalOptions = {}) {
     })
   }
 
-  tool('workflow_search', '精确查找项目名、项目 ID 或已安装工作流的标题、名称、名称@版本。作者为本地声明。同名时请用户选择，再用 workflow_get 核对。', {
+  tool('workflow_search', '精确查找项目名、项目 ID 或已安装工作流的标题、名称、名称@版本。registry 表示安装来源。请用户选择同名候选，再用返回的 ref 调用 workflow_get 核对。', {
     query: z.string().min(1).max(4096).optional(),
   }, 'read', async ({ query }) => {
     const [projects, workflows] = await Promise.all([

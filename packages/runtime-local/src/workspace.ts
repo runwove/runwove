@@ -24,7 +24,7 @@ export async function createLocalRun(title: string, pin: Installation, options: 
   })
   await createProject(path)
   return {
-    ...await startVerifiedRun(path, pin, workflow, options),
+    ...await startVerifiedRun(path, workflow, options),
     root: path,
   }
 }

@@ -5,9 +5,9 @@ import { lstat, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import process from 'node:process'
-import { checkPackage, installWorkflow, loadWorkflow, packWorkflow, prepareWorkflow } from '@runwove/runtime-local'
+import { checkPackage, installWorkflow, loadWorkflow, packWorkflow, prepareWorkflow, validOrigin } from '@runwove/runtime-local'
 
-import { savedSession, validOrigin } from './login'
+import { savedSession } from './login'
 
 const maxZip = 2 * 1024 * 1024
 const idPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/
@@ -300,7 +300,8 @@ export async function accessRelease(operation: 'subscribe' | 'install', source: 
     if (bytes.length !== size || hash(bytes) !== archiveHash)
       throw new Error('下载包与已发布文件不一致')
     await writeFile(path, bytes, { mode: 0o600, flag: 'wx' })
-    const local = await prepareWorkflow(path)
+    const registry = { origin: api.origin, author }
+    const local = await prepareWorkflow(path, registry)
     if (local.author !== author || local.workflow.digest !== digest || local.workflow.name !== name || local.workflow.version !== version)
       throw new Error('包内作者、版本或摘要与订阅不一致')
     // The temporary filename changes on each preview. Keep the local install guard as a second check.
@@ -320,6 +321,6 @@ export async function accessRelease(operation: 'subscribe' | 'install', source: 
         installed,
       }
     }
-    return installWorkflow(path, localId)
+    return installWorkflow(path, localId, registry)
   })
 }

@@ -119,7 +119,7 @@ try {
     assert.deepEqual(preview.workflow, pin)
     const { stdout } = await execute(pnpm, [...dlx, 'list', '--json'], { cwd, env, timeout: 30000 })
     const expected = [
-      { ...pin, title: '视频制作' },
+      { ...pin, ref: 'video-production@1.2.0~local', title: '视频制作' },
     ]
     assert.deepEqual(JSON.parse(stdout), expected)
     const client = new Client({ name: 'runwove-package', version: '1.0.0' })

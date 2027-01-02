@@ -12,6 +12,8 @@ export { artifactImpact, artifactSource, listArtifacts, showArtifact } from './h
 export { importWorkflow } from './import'
 export { changeMemory, listMemory, resolveMemory, scopes } from './memory'
 export type { MemoryOptions, Scope } from './memory'
+export { installationRef, validOrigin } from './origin'
+export type { RegistrySource } from './origin'
 export { addMiniMax, listProviders, removeProvider } from './profile'
 export { createProject, listRuns } from './project'
 export type { ToolPin } from './project'

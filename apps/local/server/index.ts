@@ -1,7 +1,7 @@
 import type { Action, Options, Request as RunRequest } from '@runwove/runtime-local'
 import type { Development } from './development'
 import { openAsBlob } from 'node:fs'
-import { artifactSource, createLocalRun, findInstalled, listProjects, listWorkflows, openInstalled, prepareEnvironment, status, updateRun } from '@runwove/runtime-local'
+import { artifactSource, createLocalRun, findInstalled, listProjects, openInstalled, prepareEnvironment, searchWorkflows, status, updateRun } from '@runwove/runtime-local'
 import { registerDeveloper } from './development'
 import { imports } from './imports'
 import { localApp } from './local'
@@ -35,7 +35,7 @@ export function createApp(root: string, token: string, host: () => string, devel
   registerProviders(app, projectRoot)
   app.get('/api/library', async c => c.json({
     projects: await listProjects(),
-    workflows: await listWorkflows(),
+    workflows: await searchWorkflows(),
     development: development ? true : undefined,
   }))
   app.post('/api/import/example', async c => c.json(await library.preview()))
@@ -52,8 +52,8 @@ export function createApp(root: string, token: string, host: () => string, devel
   app.get('/api/environments/:ref', async c => c.json(await prepareEnvironment(c.req.param('ref'))))
   app.post('/api/environments/:ref/:plan', async c => c.json(await prepareEnvironment(c.req.param('ref'), c.req.param('plan'))))
   app.post('/api/projects', async (c) => {
-    const { title, ref, inputs, config } = await c.req.json<Options & { title: string, ref: string }>()
-    return c.json(await createLocalRun(title, await findInstalled(ref), { inputs, config }))
+    const { title, ref, digest, inputs, config } = await c.req.json<Options & { title: string, ref: string, digest?: string }>()
+    return c.json(await createLocalRun(title, await findInstalled(ref, digest), { inputs, config }))
   })
   app.get('/api/projects/:id', async c => c.json(await status(await projectRoot(c.req.param('id')), true)))
   app.post('/api/projects/:id', async (c) => {

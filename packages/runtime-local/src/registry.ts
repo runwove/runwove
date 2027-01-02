@@ -1,5 +1,6 @@
 import type { HostManifest } from '@runwove/schema'
 import type { Options } from './doctor'
+import type { Installation, RegistrySource } from './origin'
 import type { Workflow } from './workflow'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises'
@@ -9,22 +10,23 @@ import process from 'node:process'
 import semver from 'semver'
 import { extractZip, snapshot } from './archive'
 import { diagnose, resolveValues } from './doctor'
+import { installationRef, namespace, readSource, retainedSource } from './origin'
 import { fileInfo, loadWorkflow, localFile, readManifest, relativePath } from './workflow'
 
 export function localHome() {
   return resolve(process.env.RUNWOVE_HOME || join(homedir(), '.runwove'))
 }
 
-export interface Installation {
-  name: string
-  version: string
-  digest: string
-}
+export type { Installation } from './origin'
 
-function location(name: string, version: string) {
+function folder(scope: string, name: string, version: string) {
   if (!/^[a-z0-9][a-z0-9._-]{0,79}$/.test(name) || !semver.valid(version))
     throw new Error('无效的本地包标识')
-  return join(localHome(), 'packages', 'local', relativePath(name), relativePath(version))
+  return `packages/${scope}/${relativePath(name)}/${relativePath(version)}`
+}
+
+function location(pin: Installation) {
+  return join(localHome(), folder(namespace(pin.registry), pin.name, pin.version))
 }
 
 async function directories(parent: string) {
@@ -39,21 +41,66 @@ async function directories(parent: string) {
   }
 }
 
-export async function listWorkflows(): Promise<Installation[]> {
-  const base = join(localHome(), 'packages', 'local')
+type Unreadable = (pin: Installation, ref: string) => void
+
+async function installedAt(scope: string, name: string, version: string, unreadable?: Unreadable) {
+  const path = folder(scope, name, version)
+  const [digest] = await directories(join(localHome(), path))
+  if (!digest || !/^[a-f0-9]{64}$/.test(digest))
+    return
+  const pin = { name, version, digest }
+  if (scope === 'local')
+    return pin
+  try {
+    const registry = await readSource(localHome(), path, pin)
+    if (!registry || namespace(registry) !== scope)
+      throw new Error('安装来源与目录不符')
+    return { ...pin, registry }
+  }
+  catch (error) {
+    // Discovery can show the damaged record. Resolution must never silently
+    // switch to another publisher when one receipt is unreadable.
+    if (!unreadable)
+      throw error
+    unreadable(pin, `${name}@${version}~${scope}`)
+  }
+}
+
+async function candidates(ref?: string, unreadable?: Unreadable) {
+  const base = join(localHome(), 'packages')
   const result: Installation[] = []
-  for (const name of await directories(base)) {
-    for (const version of await directories(join(base, name))) {
-      const [digest] = await directories(location(name, version))
-      if (digest && /^[a-f0-9]{64}$/.test(digest))
-        result.push({ name, version, digest })
+  const match = ref === undefined
+    ? undefined
+    : /^([a-z0-9][a-z0-9._-]{0,79})(?:@([^~]+)(?:~(local|[a-f0-9]{64}))?)?$/.exec(ref)
+  if (ref !== undefined && (!match || (match[2] && !semver.valid(match[2]))))
+    return result
+  const scopes = match?.[3]
+    ? [match[3]]
+    : (await directories(base)).filter(item => /^(?:local|[a-f0-9]{64})$/.test(item))
+  for (const scope of scopes) {
+    const names = match
+      ? [match[1]!]
+      : await directories(join(base, scope))
+    for (const name of names) {
+      const versions = match?.[2]
+        ? [match[2]]
+        : await directories(join(base, scope, name))
+      for (const version of versions) {
+        const pin = await installedAt(scope, name, version, unreadable)
+        if (pin)
+          result.push(pin)
+      }
     }
   }
   return result
 }
 
-function matchesRef(pin: Installation, query: string) {
-  return query === pin.name || query === `${pin.name}@${pin.version}`
+export function listWorkflows() {
+  return candidates()
+}
+
+function matchesRef(pin: Installation, query: string, ref = installationRef(pin)) {
+  return query === pin.name || query === `${pin.name}@${pin.version}` || query === ref
 }
 
 function installedVersion(manifest: HostManifest, digest: string) {
@@ -61,24 +108,39 @@ function installedVersion(manifest: HostManifest, digest: string) {
 }
 
 function matchesManifest(pin: Installation, manifest: HostManifest) {
-  return pin.name === manifest.name && (pin.version === installedVersion(manifest, pin.digest)
+  return (!pin.registry || pin.registry.author === manifest.author) && pin.name === manifest.name && (pin.version === installedVersion(manifest, pin.digest)
     || pin.version === `0.0.0-dev.h${pin.digest}`)
 }
 
-// Discovery reads only the manifest. Never use a display label to resolve a run.
+// Discovery reads only the receipt and manifest. Never use a display label to resolve a run.
 export async function searchWorkflows(query?: string) {
-  const matches: (Installation & { title?: string, author?: string, unreadable?: boolean })[] = []
-  for (const pin of await listWorkflows()) {
+  const matches: (Installation & { ref: string, title?: string, author?: string, unreadable?: boolean })[] = []
+  const pins = await candidates(undefined, (pin, ref) => {
+    if (query === undefined || matchesRef(pin, query, ref))
+      matches.push({ ...pin, ref, unreadable: true })
+  })
+  for (const pin of pins) {
     const byRef = query === undefined || matchesRef(pin, query)
-    const root = join(location(pin.name, pin.version), pin.digest)
+    const root = join(location(pin), pin.digest)
     const manifest = await readManifest(root).catch(() => undefined)
     if (!manifest || !matchesManifest(pin, manifest)) {
-      if (byRef)
-        matches.push({ ...pin, unreadable: true })
+      if (byRef) {
+        matches.push({
+          ...pin,
+          ref: installationRef(pin),
+          unreadable: true,
+        })
+      }
       continue
     }
-    if (byRef || query === manifest.title)
-      matches.push({ ...pin, title: manifest.title, author: manifest.author })
+    if (byRef || query === manifest.title) {
+      matches.push({
+        ...pin,
+        ref: installationRef(pin),
+        title: manifest.title,
+        author: manifest.author,
+      })
+    }
   }
   return matches
 }
@@ -86,28 +148,43 @@ export async function searchWorkflows(query?: string) {
 export async function openInstalled(pin: Installation) {
   if (!/^[a-f0-9]{64}$/.test(pin.digest))
     throw new Error('包摘要无效')
-  const root = join(location(pin.name, pin.version), pin.digest)
+  const root = join(location(pin), pin.digest)
   if (!(await fileInfo(root))?.isDirectory())
     throw new Error(`请用 install 恢复原包 ${pin.name}@${pin.version}（摘要 ${pin.digest}）`)
+  if (pin.registry) {
+    const scope = namespace(pin.registry)
+    const source = await readSource(localHome(), folder(scope, pin.name, pin.version), pin)
+    if (namespace(source) !== scope)
+      throw new Error('安装来源与目录不符')
+  }
   const workflow = await loadWorkflow(root)
   if (!matchesManifest(pin, workflow.manifest) || (await snapshot(workflow)).digest !== pin.digest)
     throw new Error('本地包已改变，请恢复原版本')
   return {
     ...workflow,
-    installation: { name: pin.name, version: pin.version, digest: pin.digest },
+    installation: {
+      name: pin.name,
+      version: pin.version,
+      digest: pin.digest,
+      ...pin.registry && { registry: pin.registry },
+    },
   }
 }
 
 export async function findInstalled(id: string, digest?: string) {
-  const matches = (await listWorkflows()).filter(p => matchesRef(p, id))
+  if (typeof id !== 'string' || !id)
+    throw new Error('缺少本地包标识')
+  const matches = await candidates(id)
   if (!matches.length)
     throw new Error(`未安装 ${id}`)
-  if (matches.length !== 1)
-    throw new Error(`请指定版本 ${matches.map(m => `${m.name}@${m.version}`).join(', ')}`)
-  const pin = matches[0]!
-  if (digest !== undefined && pin.digest !== digest)
+  const selected = digest === undefined
+    ? matches
+    : matches.filter(pin => pin.digest === digest)
+  if (!selected.length)
     throw new Error('工作流内容已改变，请重新核对')
-  return pin
+  if (selected.length !== 1)
+    throw new Error('请指定版本和安装来源，使用 list --json 选择对应的 ref')
+  return selected[0]!
 }
 
 export async function inspectInstalled(ref: string) {
@@ -135,17 +212,31 @@ function permissions(manifest: HostManifest) {
 }
 
 async function compareInstalled(pin: Installation, manifest: HostManifest) {
-  const base = join(localHome(), 'packages', 'local', pin.name)
+  const scope = namespace(pin.registry)
+  const base = join(localHome(), 'packages', scope, pin.name)
   const versions = await directories(base)
   const installed = versions.includes(pin.version)
   if (installed) {
-    if (!(await directories(location(pin.name, pin.version))).includes(pin.digest))
+    if (!(await directories(location(pin))).includes(pin.digest))
       throw new Error(`${pin.name}@${pin.version} 已存在不同内容，请修改版本`)
     await openInstalled(pin)
   }
-  const other = versions.filter(v => v !== pin.version && semver.valid(v)).sort(semver.rcompare)[0]
   const requested = permissions(manifest)
-  if (!other) {
+  const others = versions.filter(v => v !== pin.version && semver.valid(v)).sort(semver.rcompare)
+  let previous: Installation | undefined
+  let original: HostManifest | undefined
+  for (const version of others) {
+    const candidate = await installedAt(scope, pin.name, version)
+    if (!candidate)
+      throw new Error('无法读取已安装的对照版本')
+    const prior = await openInstalled(candidate)
+    if (prior.manifest.author === manifest.author) {
+      previous = candidate
+      original = prior.manifest
+      break
+    }
+  }
+  if (!previous || !original) {
     return {
       installed,
       requested,
@@ -153,11 +244,6 @@ async function compareInstalled(pin: Installation, manifest: HostManifest) {
       removed: [],
     }
   }
-  const [digest] = await directories(location(pin.name, other))
-  if (!digest)
-    throw new Error('无法读取已安装的对照版本')
-  const previous = { name: pin.name, version: other, digest }
-  const original = (await openInstalled(previous)).manifest
   const before = new Set(permissions(original))
   const after = new Set(requested)
   return {
@@ -187,7 +273,7 @@ interface Staged {
   bundle: string
 }
 
-async function withStaged<T>(source: string, visit: (staged: Staged) => Promise<T>) {
+async function withStaged<T>(source: string, visit: (staged: Staged) => Promise<T>, registry?: RegistrySource) {
   const staging = join(localHome(), 'staging')
   await mkdir(staging, { recursive: true, mode: 0o700 })
   const temp = await mkdtemp(join(staging, 'pkg-'))
@@ -204,7 +290,14 @@ async function withStaged<T>(source: string, visit: (staged: Staged) => Promise<
     const stagedWorkflow = await loadWorkflow(bundle)
     const { manifest } = stagedWorkflow
     const version = installedVersion(manifest, summary.digest)
-    const pin = { name: manifest.name, version, digest: summary.digest }
+    const pin: Installation = { name: manifest.name, version, digest: summary.digest }
+    const origin = registry ?? await retainedSource(localHome(), source, pin)
+    if (origin) {
+      namespace(origin)
+      if (origin.author !== manifest.author)
+        throw new Error('包内作者与注册中心来源不符')
+      pin.registry = { origin: origin.origin, author: origin.author }
+    }
     return await visit({
       pin,
       summary,
@@ -224,7 +317,8 @@ async function planInstall(source: string, { pin, summary, workflow }: Staged) {
   const plan = {
     operation: 'install',
     source: resolve(source),
-    destination: location(pin.name, pin.version),
+    destination: location(pin),
+    ref: installationRef(pin),
     workflow: pin,
     files: summary.files,
     bytes: summary.bytes,
@@ -257,18 +351,18 @@ async function planInstall(source: string, { pin, summary, workflow }: Staged) {
   }
 }
 
-export async function prepareWorkflow(source: string) {
+export async function prepareWorkflow(source: string, registry?: RegistrySource) {
   return withStaged(source, async staged => ({
     ...await planInstall(source, staged),
     diagnostics: await diagnose(staged.workflow),
-  }))
+  }), registry)
 }
 
 // Keep the author's version in the manifest. Each distinct draft gets its own immutable pin.
 function draft(staged: Staged) {
   return {
     ...staged,
-    pin: { ...staged.pin, version: `0.0.0-dev.h${staged.pin.digest}` },
+    pin: { name: staged.pin.name, digest: staged.pin.digest, version: `0.0.0-dev.h${staged.pin.digest}` },
   }
 }
 
@@ -293,8 +387,8 @@ export async function installDraft(source: string, allow: string) {
   return withStaged(source, staged => install(source, allow, draft(staged)))
 }
 
-export async function installWorkflow(source: string, allow: string) {
-  return withStaged(source, staged => install(source, allow, staged))
+export async function installWorkflow(source: string, allow: string, registry?: RegistrySource) {
+  return withStaged(source, staged => install(source, allow, staged), registry)
 }
 
 async function install(source: string, allow: string, staged: Staged) {
@@ -302,18 +396,21 @@ async function install(source: string, allow: string, staged: Staged) {
   if (plan.planId !== allow)
     throw new Error('安装计划不匹配，请重新预览并确认')
   const { pin, summary, temp, bundle } = staged
-  if (plan.installed) {
-    return {
-      ...pin,
-      ...summary,
-      reused: true,
-    }
+  const receipt = {
+    ...pin,
+    ...summary,
+    ref: plan.ref,
   }
+  if (plan.installed)
+    return { ...receipt, reused: true }
   const destination = plan.destination
   const release = join(temp, 'release')
   await mkdir(release)
   await rename(bundle, join(release, pin.digest))
-  await writeFile(join(release, 'source.json'), JSON.stringify({ origin: 'local', ...pin }))
+  await writeFile(join(release, 'source.json'), JSON.stringify({
+    origin: pin.registry ? 'registry' : 'local',
+    ...pin,
+  }))
   await mkdir(join(destination, '..'), { recursive: true })
   try {
     await rename(release, destination)
@@ -324,24 +421,19 @@ async function install(source: string, allow: string, staged: Staged) {
     if (!(await directories(destination)).includes(pin.digest))
       throw new Error(`${pin.name}@${pin.version} 已存在不同内容，请修改版本`)
     await openInstalled(pin)
-    return {
-      ...pin,
-      ...summary,
-      reused: true,
-    }
+    return { ...receipt, reused: true }
   }
-  return {
-    ...pin,
-    ...summary,
-    reused: false,
-  }
+  return { ...receipt, reused: false }
 }
 
 export async function uninstallWorkflow(id: string, allow?: string) {
   const pin = await findInstalled(id)
   const { listProjects } = await import('./catalog')
-  const projects = await listProjects({ digest: pin.digest })
-  const directory = location(pin.name, pin.version)
+  const projects = await listProjects({
+    digest: pin.digest,
+    ref: installationRef(pin),
+  })
+  const directory = location(pin)
   const install = await lstat(directory, { bigint: true })
   const plan = {
     workflow: pin,
@@ -359,7 +451,7 @@ export async function uninstallWorkflow(id: string, allow?: string) {
   const parent = join(localHome(), 'uninstalled')
   await mkdir(parent, { recursive: true, mode: 0o700 })
   const target = join(parent, randomUUID())
-  await localFile(localHome(), `packages/local/${pin.name}/${pin.version}/${pin.digest}/runwove.yaml`)
+  await localFile(localHome(), `${folder(namespace(pin.registry), pin.name, pin.version)}/${pin.digest}/runwove.yaml`)
   await rename(directory, target)
   return {
     ...plan,

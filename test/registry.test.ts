@@ -130,7 +130,17 @@ it('checks archive bytes and content, then asks for separate install approval', 
   await expect(accessRelease('install', ref, sub.planId)).rejects.toThrow('重新预览')
   expect(await listWorkflows()).toEqual([])
   const result = await accessRelease('install', ref, install.planId)
-  expect(result).toMatchObject({ digest: plan.digest, version: manifest.version })
+  expect(result).toMatchObject({
+    digest: plan.digest,
+    version: manifest.version,
+    registry: { origin, author: 'alice' },
+  })
+  expect(await listWorkflows()).toMatchObject([
+    {
+      digest: plan.digest,
+      registry: { origin, author: 'alice' },
+    },
+  ])
 })
 
 it('binds read-only update comparisons to the service and both selected versions', async () => {

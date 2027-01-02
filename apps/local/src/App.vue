@@ -22,7 +22,7 @@ const dependencies = shallowRef<Extract<Environment, { ready: false }>>()
 const plan = shallowRef<Plan>()
 const source = ref('')
 const manifest = shallowRef<Manifest>()
-const workflow = ref('')
+const workflow = shallowRef<Library['workflows'][number]>()
 const feedback = ref('')
 const busy = ref(false)
 const error = ref('')
@@ -155,16 +155,19 @@ function close() {
 }
 
 async function setup(ref: string) {
+  const selected = library.value.workflows.find(item => item.ref === ref)
+  if (!selected)
+    throw new Error('本机安装已变化，请刷新工作流列表')
   manifest.value = await api<Manifest>(`workflows/${encodeURIComponent(ref)}`)
-  workflow.value = ref
+  workflow.value = selected
   modal.value = 'setup'
 }
 
 function prepare(planId?: string) {
   work(async () => {
     const current = project.value!
-    const { name, version, digest } = run.value!.workflow
-    const path = `environments/${encodeURIComponent(`${name}@${version}`)}`
+    const { workflowRef, workflow: { digest } } = run.value!
+    const path = `environments/${encodeURIComponent(workflowRef)}`
     const result = planId
       ? await api<Environment>(`${path}/${planId}`, { method: 'POST' })
       : await api<Environment>(path)
@@ -183,12 +186,12 @@ function prepare(planId?: string) {
 
 function install() {
   work(async () => {
-    const { planId, workflow } = plan.value!
+    const { planId, ref } = plan.value!
     await api(`install/${planId}`, { method: 'POST' })
     modal.value = undefined
     navigate('workflows')
     await index()
-    await setup(`${workflow.name}@${workflow.version}`)
+    await setup(ref)
   })
 }
 
@@ -198,7 +201,7 @@ function start(data: object, draft = false) {
       method: 'POST',
       body: JSON.stringify(draft
         ? data
-        : { ref: workflow.value, ...data }),
+        : { ...data, ref: workflow.value!.ref, digest: workflow.value!.digest }),
     })
     modal.value = undefined
     await index()
@@ -274,6 +277,7 @@ onMounted(() => refresh(true))
           </div>
           <p class="meta">
             {{ run.workflow.name }} <span>{{ run.workflow.version.startsWith('0.0.0-dev.h') ? `调试快照 ${run.workflow.digest.slice(0, 10)}` : `v${run.workflow.version}` }}</span> · 当前阶段 {{ stageNames[run.stageId] ?? run.stageId }}
+            <span v-if="run.workflow.registry"> · @{{ run.workflow.registry.author }} · {{ run.workflow.registry.origin }}</span>
           </p>
           <p v-if="run.modified.length" role="alert">
             以下文件已变更，请重新登记后再确认。{{ run.modified.join('、') }}
@@ -344,8 +348,12 @@ onMounted(() => refresh(true))
             </button>
           </div>
           <div v-else-if="connected" class="grid gap-3">
-            <button v-for="w in library.workflows" :key="w.digest" class="row" :disabled="busy" @click="work(() => setup(`${w.name}@${w.version}`))">
-              <Layers /><div><strong>{{ w.name }}</strong><small>v{{ w.version }}</small></div><span class="ml-auto">新建项目</span><ArrowRight />
+            <button v-for="w in library.workflows" :key="w.ref" class="row" :disabled="busy || w.unreadable" @click="work(() => setup(w.ref))">
+              <Layers /><div>
+                <strong>{{ w.title || w.name }}</strong>
+                <small><template v-if="w.title">{{ w.name }} · </template>v{{ w.version }}</small>
+                <small>{{ w.unreadable ? '来源或清单异常' : w.registry ? `@${w.registry.author} · ${w.registry.origin}` : '本地导入' }} · {{ w.digest.slice(0, 12) }}</small>
+              </div><span class="ml-auto shrink-0">{{ w.unreadable ? '清单无法读取' : '新建项目' }}</span><ArrowRight />
             </button>
             <div class="empty">
               <PackageOpen />
@@ -429,9 +437,12 @@ onMounted(() => refresh(true))
               <Check />{{ plan.installed ? '使用已安装版本' : '确认导入' }}
             </button>
           </template>
-          <template v-else-if="modal === 'setup' && manifest">
+          <template v-else-if="modal === 'setup' && manifest && workflow">
             <DialogTitle>新建本地项目</DialogTitle>
-            <DialogDescription>{{ manifest.title }} · {{ workflow }}</DialogDescription>
+            <DialogDescription>
+              {{ manifest.title }} · {{ workflow.name }}@{{ workflow.version }}
+              <br>{{ workflow.registry ? `@${workflow.registry.author} · ${workflow.registry.origin}` : '本地导入' }} · {{ workflow.digest.slice(0, 12) }}
+            </DialogDescription>
             <Setup :manifest="manifest" :busy="busy" @start="start" />
           </template>
           <p v-if="error" role="alert">

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
+import { initWorkflow, installWorkflow, prepareWorkflow } from '@runwove/runtime-local'
 import { chromium } from 'playwright-core'
 import { connect, cursor } from './mcp-client'
 
@@ -102,6 +103,56 @@ try {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.getByText('第二稿').waitFor()
     assert.ok(await page.evaluate<boolean>('document.documentElement.scrollWidth <= window.innerWidth'))
+    // Two publishers can ship the same version. Use identical CLI, MCP and
+    // browser selection semantics while the registry is completely offline.
+    process.env.RUNWOVE_HOME = root
+    for (const author of ['alice', 'bob']) {
+      const source = join(root, author)
+      const registry = { origin: 'https://registry.test', author }
+      await initWorkflow(source, 'article')
+      await appendFile(join(source, 'runwove.yaml'), `author: ${author}\n`)
+      const plan = await prepareWorkflow(source, registry)
+      await installWorkflow(source, plan.planId, registry)
+    }
+    const second = await connect(root)
+    try {
+      const items = cli('list', 'article')
+      assert.equal(items.length, 2)
+      assert.deepEqual((await second.call('workflow_search', { query: 'article' })).workflows, items)
+      await second.denied('workflow_get', { ref: 'article@0.1.0' }, /安装来源/)
+      for (const { ref, digest, registry } of items) {
+        const info = await second.call('workflow_get', { ref })
+        assert.deepEqual(info, cli('inspect', `local:${ref}`))
+        assert.deepEqual(info.workflow, {
+          name: 'article',
+          version: '0.1.0',
+          digest,
+          registry,
+        })
+      }
+      await button('刷新').click()
+      await page.getByRole('button', { name: /^工作流/ }).click()
+      await page.getByText(/@alice · https:/).waitFor()
+      await page.getByText(/@bob · https:/).waitFor()
+      assert.ok(await page.evaluate<boolean>('document.documentElement.scrollWidth <= window.innerWidth'))
+      await page.setViewportSize({ width: 1280, height: 840 })
+      if (process.env.RUNWOVE_SCREENSHOTS) {
+        await page.screenshot({
+          path: join(process.env.RUNWOVE_SCREENSHOTS, 'namespaces.png'),
+        })
+      }
+      await page.getByText(/@bob · https:/).click()
+      await page.getByLabel('项目名称').fill('短文测试')
+      await page.getByLabel('文章主题').fill('同名工作流')
+      await button('创建项目').click()
+      await page.getByText('等待首份产物').waitFor()
+      const [article] = cli('project', 'list', '短文测试')
+      const current = await second.call('workflow_status', { projectId: article.projectId })
+      assert.equal(current.workflowRef, items.find((item: { author: string }) => item.author === 'bob').ref)
+    }
+    finally {
+      await second.client.close()
+    }
     assert.deepEqual(errors, [])
     console.log('Web smoke passed: import, project, review, CLI and MCP handoff, resume.')
   }
