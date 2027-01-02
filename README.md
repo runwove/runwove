@@ -249,7 +249,8 @@ runwove setup
 
 | 命令 | 确认前的行为 |
 | --- | --- |
-| `pnpm dev publish <源目录> --json` | 在本机检查分享范围，显示服务、作者、名称、版本、许可、权限、文件和摘要。清单须有 author、version、title、description 和 license |
+| `pnpm dev publish <源目录> --check --json` | 无需登录，离线检查包内容、发布字段、路径和上传体积。不会生成提交计划 |
+| `pnpm dev publish <源目录> --json` | 使用已登录的服务在本机预览分享范围，显示服务、作者、名称、版本、许可、权限、文件和摘要。清单须有 author、version、title、description 和 license |
 | `pnpm dev publish <源目录> --compare --json` | 向已登录的注册中心查询本人同名工作流的最高稳定版，在本机比较权限、清单和文件。预览不会上传 ZIP |
 | `pnpm dev submissions [分页偏移] --json` | 只读。按提交时间从新到旧列出本人的版本、状态、摘要与链接，按 nextOffset 翻页 |
 | `pnpm dev submission <版本链接> --json` | 只读。查询本人指定版本的审核进度、驳回或下架原因，也可传 cloud:版本ID |
@@ -271,6 +272,8 @@ runwove setup
 作者通过 `submissions` 和 `submission` 查询已发布版本时，`distribution.subscriptions` 表示其他账号对该版本的当前订阅数，排除本人。不同版本可能有相同的订阅者。此数据不能用于推断下载量或本机使用情况。`distribution.issue` 只提供分发包检查发现的问题类别和检查时间。没有异常记录不代表刚完成检查。旧服务或 CLI 可能不返回 `distribution`，请在注册中心网页「我的发布」核对。
 
 提交前请核对 `environment`、`packages` 中的锁文件和依赖版本、`tools` 入口、`capabilities` 的触发条件与服务推荐。预览不会安装依赖或联系模型服务。实际数据去向还取决于用户选择的工具和服务连接。
+
+`publish --check` 包含 `pack --check` 的检查。遇到阻塞项时退出码为 2，按 `findings` 中的文件、字段或行号修改后重试。基础检查通过后才在临时目录按摘要试打包，返回实际上传包字节数 `zipBytes`，未试打包时为 `null`。命令结束时删除临时副本。不能同时使用 `--compare` 或 `--allow`。离线检查不验证账号、版本占用或服务端重打包结果。npm 的 `0.1.0-beta.0` 可先用 `pack --check` 检查本地包。
 
 默认预览只读本机。更新工作流时可加 `--compare`，查询只携带账号凭证和包名。查看 `comparison.from`、权限增减、`changedSections` 和文件增删改。没有历史摘要的同名文件列入 `files.unknown`，请单独核对。`comparison` 为 `null` 表示没有可对照的稳定版。未使用该选项时省略此字段。npm 上的 `0.1.0-beta.0` 暂不支持该选项。
 

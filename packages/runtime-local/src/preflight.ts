@@ -5,7 +5,8 @@ import { maxSkillBytes } from './workflow'
 export interface PackageFinding {
   path: string
   line?: number
-  code: 'credential' | 'skill' | 'dependencies'
+  code: 'credential' | 'skill' | 'dependencies' | 'metadata' | 'registry_path' | 'registry_limit'
+  field?: string
   message: string
 }
 

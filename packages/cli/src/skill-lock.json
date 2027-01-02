@@ -1,11 +1,19 @@
 {
-  "revision": "637f1c978d29227f3b8382dd60b76c0fd7e7bd4b",
+  "revision": "dc00e6c41c902b8c5cf7ddcbc88efdadeb6caa5a",
   "files": {
     "SKILL.md": "8ff3507e0ae414128d36da2ce74d3e56f8c83e7ec9f990b1153ecc7d984bf432",
-    "references/local-cli.md": "4c809b6631146168d98cd34507672332317b5870bdd857f79c51479963c16811",
+    "references/local-cli.md": "f9a9584374125046e1a674b383515816d0b73eff637ec7b94deca0e58c50f787",
     "references/local-mcp.md": "e64b8b4ff04170b54b87f2e28b7e3b803b30bc33b2fd9129b3f4e380930da564"
   },
   "previous": [
+    {
+      "revision": "637f1c978d29227f3b8382dd60b76c0fd7e7bd4b",
+      "files": {
+        "SKILL.md": "8ff3507e0ae414128d36da2ce74d3e56f8c83e7ec9f990b1153ecc7d984bf432",
+        "references/local-cli.md": "4c809b6631146168d98cd34507672332317b5870bdd857f79c51479963c16811",
+        "references/local-mcp.md": "e64b8b4ff04170b54b87f2e28b7e3b803b30bc33b2fd9129b3f4e380930da564"
+      }
+    },
     {
       "revision": "a4ef3a36fb640b640a2eef021a641cd4d7aa4e8f",
       "files": {

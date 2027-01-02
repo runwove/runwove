@@ -186,17 +186,29 @@ async function publicationDiff(api: Awaited<ReturnType<typeof client>>, draft: A
   }
 }
 
+export async function checkPublication(source: string) {
+  const { report } = await inspectPublication(source)
+  if (!report.ready)
+    return { ...report, zipBytes: null }
+  // Only stage eligible files. Pin the second read to the inspected bytes.
+  const zipBytes = await temporary(async (path) => {
+    await packWorkflow(source, path, report.digest)
+    return (await lstat(path)).size
+  })
+  if (zipBytes > maxZip) {
+    report.ready = false
+    report.findings.push({ code: 'registry_limit', path: 'workflow.zip', message: '注册中心要求 ZIP 不超过 2 MiB' })
+  }
+  return { ...report, zipBytes }
+}
+
 export async function publish(source: string, allow?: string, compareStable = false) {
-  const api = await client()
   const draft = await inspectPublication(source)
   const { report, manifest, locked } = draft
   if (!report.ready)
-    throw new Error('请先运行 pack --check 并处理阻塞项')
-  if (report.files.length > 128 || report.bytes > 4 * 1024 * 1024)
-    throw new Error('工作流超过注册中心限制')
+    throw new Error(`${report.findings.map(item => `${item.path} · ${item.message}`).join('\n')}\n请先运行 publish --check 并处理阻塞项`)
   const { name, version, title, description, author, license, permissions } = manifest
-  if (!author?.trim() || !version || !license?.trim() || !title?.trim() || !description?.trim())
-    throw new Error('提交审核前请填写 author、version、license、title 和 description')
+  const api = await client()
   const plan = {
     operation: 'publish',
     origin: api.origin,

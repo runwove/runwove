@@ -17,6 +17,7 @@ const help = `Runwove · 本地工作流
   runwove install <目录或 ZIP>          预览安装，确认后附加 --allow 计划ID
   runwove login <注册中心来源>         在浏览器核对本次登录
   runwove whoami | logout             查看或撤销当前工作台登录
+  runwove publish <源目录> --check     离线检查发布字段、文件和上传包大小，无需登录
   runwove publish <源目录> [--compare]  本机预览，--compare 联网对比本人最高稳定版，确认后附加 --allow 计划ID
   runwove submissions [分页偏移]       列出当前作者的提交、审核进度和分发统计
   runwove submission <版本链接>        查看本人固定版本的审核反馈和分发统计
@@ -207,8 +208,12 @@ async function main() {
   }
   if (values.registry)
     throw new Error('--registry 仅用于 restore')
-  if (values.check && command !== 'pack')
-    throw new Error('--check 仅用于 pack')
+  if (values.check && command !== 'pack' && command !== 'publish')
+    throw new Error('--check 仅用于 pack 或 publish')
+  if (command === 'publish' && values.check
+    && (positionals.length !== 2 || !source || Object.keys(values).some(key => key !== 'check' && key !== 'json'))) {
+    throw new Error('用法 runwove publish <源目录> --check [--json]')
+  }
   if (values.upgrade && command !== 'setup')
     throw new Error('--upgrade 仅用于 setup')
   if (values.digest !== undefined && (command !== 'run' || !source.startsWith('local:') || !/^[a-f0-9]{64}$/.test(values.digest)))
@@ -458,6 +463,28 @@ async function main() {
     throw new Error('--source 仅用于 setup 或 mcp，--port 仅用于 Web')
   const local = await import('@runwove/runtime-local')
   const print = (result: unknown) => console.log(JSON.stringify(result, null, values.json ? 0 : 2))
+  if (values.check) {
+    const report = command === 'publish'
+      ? await (await import('./registry')).checkPublication(source)
+      : await local.checkPackage(source)
+    if (!report.ready)
+      process.exitCode = 2
+    if (values.json)
+      return print(report)
+    const blocked = command === 'publish'
+      ? '无法发布'
+      : '无法打包'
+    console.log(`${report.ready ? '检查通过' : blocked} · ${report.files.length} 个文件 · ${report.bytes} 字节 · ${report.digest}`)
+    if ('zipBytes' in report && report.zipBytes !== null)
+      console.log(`上传 ZIP · ${report.zipBytes} 字节`)
+    console.log(report.files.join('\n'))
+    for (const item of report.findings) {
+      console.log(`[${item.code}] ${item.path}${item.line
+        ? `:${item.line}`
+        : ''} · ${item.message}`)
+    }
+    return
+  }
   if (command === 'subscriptions' || command === 'updates' || command === 'compare' || command === 'submissions' || command === 'submission') {
     const invalid = command === 'compare'
       ? positionals.length !== 3
@@ -599,21 +626,6 @@ async function main() {
     return
   }
   if (command === 'pack') {
-    if (values.check) {
-      const report = await local.checkPackage(source)
-      if (!report.ready)
-        process.exitCode = 2
-      if (values.json)
-        return print(report)
-      console.log(`${report.ready ? '检查通过' : '无法打包'} · ${report.files.length} 个文件 · ${report.bytes} 字节 · ${report.digest}`)
-      console.log(report.files.join('\n'))
-      for (const item of report.findings) {
-        console.log(`[${item.code}] ${item.path}${item.line
-          ? `:${item.line}`
-          : ''} · ${item.message}`)
-      }
-      return
-    }
     if (!values.output)
       throw new Error('请用 --output 指定 ZIP 文件，或用 --check 预览')
     const result = await local.packWorkflow(source, values.output, values.allow)

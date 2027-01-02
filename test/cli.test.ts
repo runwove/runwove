@@ -43,6 +43,25 @@ it('reports blocking diagnostics on stdout with exit code 2', () => {
   expect(JSON.parse(invalid.stdout).ready).toBe(false)
 })
 
+it('reports missing publication fields offline and rejects write or comparison options', () => {
+  const args = ['publish', 'examples/video-production', '--check']
+  const result = cli(...args)
+  expect(result.status).toBe(2)
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    ready: false,
+    zipBytes: null,
+    findings: [
+      { field: 'author' },
+      { field: 'license' },
+    ],
+  })
+  for (const extra of ['--allow=unexpected', '--compare', '--output=archive.zip']) {
+    const invalid = cli(...args, extra)
+    expect(invalid.status).toBe(1)
+    expect(invalid.stderr).toContain('publish <源目录> --check')
+  }
+})
+
 it('accepts a topic containing spaces and exits successfully', () => {
   const ok = cli('doctor', 'examples/video-production', '--input', 'topic=Flash Share')
   expect(ok.status).toBe(0)

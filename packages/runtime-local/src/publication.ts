@@ -1,10 +1,54 @@
 import type { HostManifest } from '@runwove/schema'
-import type { inspectPublication } from './archive'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { validateManifest } from '@runwove/schema'
 import semver from 'semver'
-import { packagePath } from './archive'
+import { packagePath, preflight } from './archive'
+
+const requiredFields = [
+  'author',
+  'version',
+  'title',
+  'description',
+  'license',
+] as const
+
+// A local package can be valid without satisfying the registry's publication rules.
+export async function inspectPublication(source: string) {
+  const fileHashes: string[] = []
+  const draft = await preflight(source, undefined, fileHashes)
+  const { manifest, report } = draft
+  const { findings, files, bytes } = report
+  const path = 'runwove.yaml'
+  for (const field of requiredFields) {
+    const value = manifest[field]
+    let message
+    if (!value?.trim())
+      message = `请填写 ${field}`
+    else if (field === 'author' && !/^[a-z][a-z0-9-]{2,31}$/.test(value))
+      message = 'author 请填写注册中心账号名，省略 @'
+    else if (field === 'version' && semver.valid(value) !== value)
+      message = 'version 请使用规范的版本号，例如 1.0.0'
+    if (message) {
+      findings.push({
+        code: 'metadata',
+        path,
+        field,
+        message,
+      })
+    }
+  }
+  for (const file of files) {
+    if (file.includes('%') || file.split('/').some(part => ['__proto__', 'constructor', 'prototype'].includes(part)))
+      findings.push({ code: 'registry_path', path: file, message: '注册中心不接受该路径，请重命名并更新引用' })
+  }
+  if (files.length > 128)
+    findings.push({ code: 'registry_limit', path, message: '注册中心最多允许 128 个文件' })
+  if (bytes > 4 * 1024 * 1024)
+    findings.push({ code: 'registry_limit', path, message: '注册中心要求展开后不超过 4 MiB' })
+  report.ready = findings.length === 0
+  return { ...draft, fileHashes }
+}
 
 export function permissions(manifest: HostManifest) {
   const p = manifest.permissions

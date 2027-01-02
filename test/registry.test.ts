@@ -1,11 +1,11 @@
 import { Buffer } from 'node:buffer'
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { appendFile, cp, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { appendFile, cp, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { initWorkflow, inspectPublication, listWorkflows, loadWorkflow } from '@runwove/runtime-local'
+import { checkPackage, initWorkflow, inspectPublication, listWorkflows, loadWorkflow, packWorkflow } from '@runwove/runtime-local'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { accessRelease, compare, publish, submission, submissions, subscriptions, updates } from '../packages/cli/src/registry'
+import { accessRelease, checkPublication, compare, publish, submission, submissions, subscriptions, updates } from '../packages/cli/src/registry'
 
 const origin = 'https://registry.test'
 const id = randomUUID()
@@ -28,6 +28,76 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   await rm(root, { recursive: true, force: true })
+})
+
+it('measures the actual upload without a session, a network request or a persistent archive', async () => {
+  await rm(file)
+  const send = vi.fn()
+  vi.stubGlobal('fetch', send)
+  vi.stubEnv('TMPDIR', root)
+  await appendFile(join(source, 'runwove.yaml'), 'author: alice\nlicense: MIT\n')
+  await writeFile(join(source, 'final.mp4'), 'unrelated local output')
+  const result = await checkPublication(source)
+  expect(result.ready).toBe(true)
+  expect(result.files).toEqual(['WORKFLOW.md', 'runwove.yaml'])
+  expect(result).not.toHaveProperty('planId')
+  expect(result).not.toHaveProperty('origin')
+  expect(await readdir(root)).toEqual(['article'])
+  const zip = join(root, 'release.zip')
+  await packWorkflow(source, zip, result.digest)
+  expect(result.zipBytes).toBe((await stat(zip)).size)
+  await expect(publish(source)).rejects.toThrow('会话')
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('reports publication fields and paths together without disclosing suspected credentials', async () => {
+  const path = join(source, 'runwove.yaml')
+  const template = await readFile(path, 'utf8')
+  const missing = await checkPublication(source)
+  expect(missing.findings.map(item => item.field)).toEqual(['author', 'license'])
+  await writeFile(path, template.replace('0.1.0', 'v0.1.0'))
+  await appendFile(path, 'author: "@alice"\nlicense: MIT\nresources:\n  reference: 100%.txt\n')
+  await writeFile(join(source, '100%.txt'), 'reference')
+  expect((await checkPackage(source)).ready).toBe(true)
+  const secret = 'synthetic_credential_never_print'
+  await appendFile(join(source, '100%.txt'), `\napi_key=${secret}`)
+  const report = await checkPublication(source)
+  expect(report.ready).toBe(false)
+  expect(report.zipBytes).toBeNull()
+  expect(report.findings).toMatchObject([
+    { code: 'credential', path: '100%.txt', line: 2 },
+    { code: 'metadata', field: 'author' },
+    { code: 'metadata', field: 'version' },
+    { code: 'registry_path', path: '100%.txt' },
+  ])
+  expect(JSON.stringify(report)).not.toContain(secret)
+  const send = vi.fn()
+  vi.stubGlobal('fetch', send)
+  await expect(publish(source, undefined, true)).rejects.toThrow('publish --check')
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('distinguishes compressed, expanded and file count limits', async () => {
+  await appendFile(join(source, 'runwove.yaml'), 'author: alice\nlicense: MIT\n')
+  const readme = join(source, 'README.md')
+  await writeFile(readme, randomBytes(2 * 1024 * 1024))
+  const compressed = await checkPublication(source)
+  expect(compressed.ready).toBe(false)
+  expect(compressed.zipBytes).toBeGreaterThan(2 * 1024 * 1024)
+  expect(compressed.findings).toMatchObject([
+    { code: 'registry_limit', path: 'workflow.zip' },
+  ])
+  await writeFile(readme, Buffer.alloc(4 * 1024 * 1024))
+  const expanded = await checkPublication(source)
+  expect(expanded.zipBytes).toBeNull()
+  expect(expanded.findings[0]?.message).toContain('4 MiB')
+  await rm(readme)
+  const files = Array.from({ length: 127 }, (_, i) => `part${i}.txt`)
+  await Promise.all(files.map(path => writeFile(join(source, path), '')))
+  await appendFile(join(source, 'runwove.yaml'), `resources:\n${files.map((path, i) => `  p${i}: ${path}`).join('\n')}\n`)
+  const count = await checkPublication(source)
+  expect(count.zipBytes).toBeNull()
+  expect(count.findings[0]?.message).toContain('128')
 })
 
 it('stops before upload on missing metadata, changed source or changed identity', async () => {

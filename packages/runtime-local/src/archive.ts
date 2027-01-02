@@ -160,7 +160,7 @@ export async function writeZip(archive: string, files: { path: string, source: s
   await finished
 }
 
-async function preflight(source: string, bundle?: string, hashes?: string[]) {
+export async function preflight(source: string, bundle?: string, hashes?: string[]) {
   const workflow = await loadWorkflow(source)
   const findings: PackageFinding[] = []
   const summary = await snapshot(workflow, bundle, findings, hashes)
@@ -193,12 +193,6 @@ async function preflight(source: string, bundle?: string, hashes?: string[]) {
 
 export async function checkPackage(source: string) {
   return (await preflight(source)).report
-}
-
-export async function inspectPublication(source: string) {
-  const fileHashes: string[] = []
-  const result = await preflight(source, undefined, fileHashes)
-  return { ...result, fileHashes }
 }
 
 export async function packWorkflow(source: string, output: string, expectedDigest?: string) {
